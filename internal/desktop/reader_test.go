@@ -136,3 +136,60 @@ func TestRecipientPanel(t *testing.T) {
 		t.Fatal("viewing recipients changed my read state", f.marks.Load(), a.people["a"].unread)
 	}
 }
+
+func TestReaderRingDoesNotBlinkOnPushReconnectOrBackgroundError(t *testing.T) {
+	f := &receiptFeed{fakeService: fakeService{allow: true}}
+	a, tt := connected(t, f)
+	defer a.CloseMedia()
+	tt.SetSize(1120, 690)
+	waitJobs(t, a, tt, 0)
+	waitJobs(t, a, tt, 0)
+
+	cur := a.chat.receipts.rows["sent"]
+	if cur == nil || !cur.known || cur.read != 2 || cur.unread != 1 {
+		t.Fatalf("expected initial known count (2/1), got %+v", cur)
+	}
+
+	// 1. Incoming readers push keeps the known ring intact while marking stale.
+	a.live.pushes = make(chan streamEvent, 2)
+	a.live.pushes <- streamEvent{readers: messageRef{"a", "sent"}}
+	a.drainPushes()
+	cur = a.chat.receipts.rows["sent"]
+	if cur == nil || !cur.known || !cur.stale || cur.read != 2 || cur.unread != 1 {
+		t.Fatalf("push should mark stale without clearing known ring: %+v", cur)
+	}
+
+	// 2. A failed background refresh preserves the last known ring instead of regressing to loading dots.
+	f.failed.Store(true)
+	tt.Frame()
+	waitJobs(t, a, tt, 0)
+	cur = a.chat.receipts.rows["sent"]
+	if cur == nil || !cur.known || cur.read != 2 || cur.unread != 1 {
+		t.Fatalf("background error must not clear known ring: %+v", cur)
+	}
+
+	// 3. WebSocket reconnect keeps the known ring visible and refreshes smoothly in background.
+	f.failed.Store(false)
+	f.full.Store(true)
+	a.live.pushes <- streamEvent{restored: true, initial: false}
+	a.drainPushes()
+	cur = a.chat.receipts.rows["sent"]
+	if cur == nil || !cur.known || !cur.stale {
+		t.Fatalf("reconnect reload must preserve known ring while scheduling refresh: %+v", cur)
+	}
+	tt.Frame()
+	waitJobs(t, a, tt, 0)
+	cur = a.chat.receipts.rows["sent"]
+	if cur == nil || !cur.known || cur.read != 3 || cur.unread != 0 || cur.stale {
+		t.Fatalf("expected smooth update to all-read (3/0), got %+v", cur)
+	}
+
+	// 4. Already all-read messages are not needlessly re-queried on subsequent reconnects.
+	callsBefore := f.calls.Load()
+	a.chat.receipts.reload()
+	tt.Frame()
+	waitJobs(t, a, tt, 0)
+	if f.calls.Load() != callsBefore {
+		t.Fatalf("expected 0 extra calls for already all-read message, got +%d", f.calls.Load()-callsBefore)
+	}
+}

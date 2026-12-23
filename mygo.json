@@ -1,14 +1,14 @@
 {
   "name": "飞简",
   "identifier": "local.finch.chattools",
-  "version": "0.28.44",
+  "version": "0.28.45",
   "main": "./cmd/finch",
   "icon": "assets/AppIcon.png",
   "out": "bin",
   "macos": {
     "signingIdentity": "Feijian Local Development",
     "infoPlist": {
-      "CFBundleVersion": "96"
+      "CFBundleVersion": "97"
     }
   },
   "slug": "feijian"

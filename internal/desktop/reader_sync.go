@@ -24,16 +24,45 @@ type receiptCount struct {
 	read, unread   int
 	checked        time.Time
 	known, retried bool
+	stale          bool
+	staleGen       uint64
 	mentionRead    map[string]bool
 }
 
 type receiptWindow struct {
-	rows    map[string]*receiptCount
-	loading *bool
+	rows     map[string]*receiptCount
+	loading  *bool
+	revision uint64
 }
 
+// invalidate drops the cached entry so an explicit user refresh shows loading
+// feedback and surfaces errors in the reader details panel.
 func (w *receiptWindow) invalidate(id string) {
+	w.revision++
 	delete(w.rows, id)
+}
+
+// markStale schedules a silent background refresh for one message while keeping
+// its last known ring and @mention read indicators visible without flashing.
+func (w *receiptWindow) markStale(id string) {
+	w.revision++
+	if v := w.rows[id]; v != nil {
+		v.stale = true
+		v.staleGen = w.revision
+	}
+}
+
+// reload schedules silent background refreshes for entries that are not already
+// fully read, preserving current rings across WebSocket reconnects and refreshes.
+func (w *receiptWindow) reload() {
+	w.revision++
+	for _, v := range w.rows {
+		if v == nil || (v.known && v.unread == 0) {
+			continue
+		}
+		v.stale = true
+		v.staleGen = w.revision
+	}
 }
 
 type readerDetails struct {
@@ -70,7 +99,7 @@ func (a *App) syncReaders(c *ui.Context) {
 	now := c.Now()
 	due := func(id string) bool {
 		v := w.rows[id]
-		if v == nil {
+		if v == nil || v.stale {
 			return true
 		}
 		if v.known && v.unread == 0 {
@@ -145,6 +174,7 @@ func (a *App) syncReaders(c *ui.Context) {
 	chat := l.inbox[a.active].chat
 	mentionSrc, hasMentionSrc := l.api.(mentionReaderSource)
 	w.loading = &users
+	fetchRev := w.revision
 	for _, id := range ids {
 		if w.rows[id] == nil {
 			w.rows[id] = &receiptCount{}
@@ -179,10 +209,26 @@ func (a *App) syncReaders(c *ui.Context) {
 			}
 			w.loading = nil
 			for _, id := range ids {
-				if w.rows[id] == nil || l.recalled[messageRef{chat.ID, id}] {
+				prev := w.rows[id]
+				if prev == nil || l.recalled[messageRef{chat.ID, id}] {
 					continue
 				}
+				stillStale := prev.staleGen > fetchRev
 				s, found := states[id]
+				if !users && (err != nil || !found) && prev.known {
+					// Preserve the last known ring instead of regressing to loading dots.
+					w.rows[id] = &receiptCount{
+						read:        prev.read,
+						unread:      prev.unread,
+						checked:     now,
+						known:       true,
+						retried:     true,
+						stale:       stillStale,
+						staleGen:    prev.staleGen,
+						mentionRead: prev.mentionRead,
+					}
+					continue
+				}
 				var mRead map[string]bool
 				if ms, ok := mentionStates[id]; ok {
 					mRead = make(map[string]bool, len(ms.Readers)+len(ms.Unreaders))
@@ -204,13 +250,17 @@ func (a *App) syncReaders(c *ui.Context) {
 							mRead[u] = false
 						}
 					}
+				} else if found && err == nil && prev.mentionRead != nil && s.Read == prev.read && s.Unread == prev.unread {
+					mRead = prev.mentionRead
 				}
 				count := &receiptCount{
 					read:        s.Read,
 					unread:      s.Unread,
 					checked:     now,
 					known:       found && err == nil,
-					retried:     !w.rows[id].checked.IsZero(),
+					retried:     !prev.checked.IsZero(),
+					stale:       stillStale,
+					staleGen:    prev.staleGen,
 					mentionRead: mRead,
 				}
 				w.rows[id] = count

@@ -183,7 +183,7 @@ func (a *App) drainPushes() {
 		}
 		if event.readers.ID != "" {
 			if event.readers.Chat == a.active {
-				a.chat.receipts.invalidate(event.readers.ID)
+				a.chat.receipts.markStale(event.readers.ID)
 			}
 			continue
 		}
@@ -202,7 +202,7 @@ func (a *App) drainPushes() {
 			l.online = true
 			if !event.initial {
 				a.chat.responses.reload()
-				a.chat.receipts = receiptWindow{}
+				a.chat.receipts.reload()
 				a.refreshInbox()
 			}
 			continue
@@ -297,7 +297,7 @@ func (a *App) fetch(token string) {
 			a.topicSummaries(chat, page.Messages)
 			if token == "" {
 				a.chat.responses.reload()
-				a.chat.receipts = receiptWindow{}
+				a.chat.receipts.reload()
 			}
 			if token == "" {
 				a.afterInboxLoad(id)

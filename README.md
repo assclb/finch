@@ -2,7 +2,7 @@
 
 > 一款面向 macOS 的轻量原生飞书聊天客户端 —— 专注高频 IM 沟通，启动即用、低内存、零冗余套件。
 
-## 核心成果（`0.28.44`）
+## 核心成果（`0.28.45`）
 
 | 指标 | 当前表现 |
 | --- | --- |
@@ -11,7 +11,7 @@
 | **空闲功耗** | 静默空闲 CPU **0.0%** |
 | **工程质量** | 全仓自动化回归、依赖边界校验与 `-race` 竞态测试覆盖，离线示例与真实账号双模式运行 |
 
-[功能指南](docs/features.md) · [迭代节奏与规划](docs/roadmap.md) · [本机 CLI](docs/cli.md)
+[功能指南](docs/features.md) · [迭代节奏与规划](docs/roadmap.md) · [本机 CLI](docs/cli.md) · [配套 Agent Skill](skills/feijian/SKILL.md)
 
 ---
 
@@ -41,6 +41,8 @@ Finch/
 │   ├── finch/                # macOS 桌面主程序入口（窗口、热键、账号生命周期装配）
 │   └── feijian/              # 本机只读 CLI 工具（供终端与脚本查询当前桌面状态与缓存）
 ├── docs/                     # 产品使用指南、迭代规划与 CLI 说明
+├── skills/
+│   └── feijian/              # 配套 Agent Skill（让 AI 助手直接读取当前飞简上下文）
 └── internal/
     ├── account/              # 登录会话与多账号凭据管理
     ├── attachment/           # 图片、动图解码与缩略处理
@@ -73,16 +75,16 @@ CGO_ENABLED=1 go run github.com/egoist/mygo/cmd/mygo@v0.10.0 build -skip-dmg
 
 构建产物位于 `bin/darwin-arm64/飞简.app`（其他机器如需临时自测，可在命令后追加 `-sign -`）。
 
-### 本机只读 CLI
+### 本机只读 CLI 与配套 Agent Skill
 
 ```sh
-CGO_ENABLED=1 go build -o bin/feijian ./cmd/feijian
-./bin/feijian status
-./bin/feijian context
-./bin/feijian messages --limit 10
+CGO_ENABLED=1 go build -o ~/.local/bin/feijian ./cmd/feijian
+feijian status
+feijian context
+feijian messages --limit 10
 ```
 
-详见 [本机 CLI 使用说明](docs/cli.md)。
+仓库内置了标准 Agent Skill（[skills/feijian/SKILL.md](skills/feijian/SKILL.md)），兼容 Claude Code、Codex、Cursor、Antigravity 等工具，挂入对应 skills 目录即可让 AI 助手直接跟随你当前打开的群聊与话题。详见 [本机 CLI 使用说明](docs/cli.md)。
 
 ### 运行测试
 
