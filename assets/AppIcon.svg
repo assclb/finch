@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="porcelain" x1=".35" y1=".3" x2=".55" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#edf3fd"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#c7d2e4"/>
+    </linearGradient>
+    <linearGradient id="wing" x1=".35" y1=".16" x2=".55" y2="1">
+      <stop stop-color="#13d9bf"/><stop offset="1" stop-color="#00a9b4"/>
+    </linearGradient>
+    <linearGradient id="flight" x1=".8" y1="0" x2=".34" y2="1">
+      <stop stop-color="#38baff"/><stop offset=".53" stop-color="#2580ff"/><stop offset="1" stop-color="#2f52e5"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1=".5" x2="1" y2=".4">
+      <stop stop-color="#2263ee"/><stop offset="1" stop-color="#1435bc"/>
+    </linearGradient>
+    <filter id="shadow" x="-35%" y="-35%" width="170%" height="180%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <path id="tile" d="M388 100H636C727 100 773 100 824 127C856 144 880 168 897 200C924 251 924 297 924 388V636C924 727 924 773 897 824C880 856 856 880 824 897C773 924 727 924 636 924H388C297 924 251 924 200 897C168 880 144 856 127 824C100 773 100 727 100 636V388C100 297 100 251 127 200C144 168 168 144 200 127C251 100 297 100 388 100Z"/>
+  </defs>
+  <use href="#tile" fill="#051430" opacity=".24" transform="translate(0 10)" filter="url(#shadow)"/>
+  <use href="#tile" fill="url(#porcelain)" stroke="url(#edge)" stroke-width="4"/>
+  <g id="mark">
+    <path fill="url(#wing)" d="M457 565L213 321C199 307 213 284 233 290L543 393Q567 401 580 425L606 488Z"/>
+    <path fill="url(#fold)" d="M217 418C202 414 190 432 201 445L391 670Q418 701 457 694L602 566Z"/>
+    <path fill="url(#flight)" d="M284 745L617 367Q635 346 663 341L806 314C827 310 838 336 825 352L555 669Q530 698 497 707L303 772C285 778 272 759 284 745Z"/>
+  </g>
+</svg>

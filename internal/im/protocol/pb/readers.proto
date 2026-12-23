@@ -1,0 +1,25 @@
+syntax = "proto3";
+package finch.im;
+option go_package = "finch/internal/im/protocol/pb";
+
+// Recipient state is separate from ReadRequest, which changes my read position.
+message ReadTargets {
+  message Pair {
+    string chat = 1;
+    string id = 2;
+  }
+  repeated Pair pairs = 1;
+  bool users = 2;
+}
+message ReaderState {
+  repeated string readers = 1;
+  repeated string unreaders = 2;
+  optional int32 unread = 3;
+  optional int32 read = 4;
+}
+message ReaderStates {
+  map<string,ReaderState> states = 1;
+}
+message ReaderNotice {
+  repeated ReadTargets.Pair pairs = 1;
+}

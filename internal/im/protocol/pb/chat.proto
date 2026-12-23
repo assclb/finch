@@ -1,0 +1,265 @@
+syntax = "proto3";
+package finch.im;
+option go_package = "finch/internal/im/protocol/pb";
+
+// Only the IM wire fields consumed by Finch. Unknown fields are skipped on input.
+message Frame {
+  string encoding = 6;
+  bytes payload = 8;
+}
+message Packet {
+  string push_id = 1;
+  repeated int64 more_push_ids = 13 [packed=false];
+  int32 payload_type = 2;
+  int32 command = 3;
+  uint32 status = 4;
+  bytes payload = 5;
+  string cid = 6;
+}
+message Push {
+  map<string, Message> messages = 1;
+  map<string, bool> mentions = 9;
+}
+message Message {
+  string id = 1;
+  int32 kind = 2;
+  string sender = 3;
+  int64 created = 4;
+  bytes body = 5;
+  int32 status = 6;
+  string root = 8;
+  string parent = 9;
+  string chat = 10;
+  string cid = 12;
+  int32 position = 13;
+  int64 updated = 14;
+  int32 reply_count = 16;
+  string thread = 20;
+  bool removed = 23;
+  string channel = 24;
+  int32 thread_reply_count = 37;
+  int32 thread_message_type = 61;
+  bool erased = 41;
+  int32 chat_type = 46;
+}
+message Text {
+  string text = 1;
+  Rich rich = 3;
+}
+message Post {
+  string title = 1;
+  string text = 2;
+  Rich rich = 6;
+  Rich markdown = 16;
+}
+message Attachment {
+  string key = 1;
+  string name = 2;
+  int64 size = 3;
+  string mime = 4;
+}
+message StickerContent {
+  string key = 4;
+  int32 width = 5;
+  int32 height = 6;
+  Avatar image = 7;
+  string set_id = 9;
+  string id = 10;
+}
+message Emotion { string key = 1; }
+message ImageBody {
+  AvatarSet image = 1;
+  ImageSetV2 image_v2 = 2;
+  uint64 origin_size = 4;
+}
+message ImageSetV2 {
+  string image_key = 1;
+}
+message Card {
+  Rich rich = 2;
+  string summary = 6;
+  Header header = 8;
+}
+message Header {
+  string title = 1;
+  string main_title = 10;
+}
+message Rich {
+  repeated string roots = 1;
+  string plain = 2;
+  Elements elements = 3;
+  repeated string mentions = 6;
+}
+message Elements {
+  map<string, Element> nodes = 1;
+}
+message Element {
+  int32 tag = 1;
+  bytes property = 3;
+  repeated string children = 4;
+}
+message TextValue { string text = 1; }
+message Mention { string user = 1; string label = 2; }
+
+message Send {
+  int32 kind = 1;
+  Body content = 2;
+  string chat = 3;
+  string root = 4;
+  string parent = 5;
+  string cid = 6;
+  bool notify = 7;
+  int32 version = 9;
+  bool in_thread = 12;
+  repeated int64 notify_users = 14 [packed=false];
+}
+message Body {
+  string image_key = 2;
+  string file_key = 6;
+  string crypto_token = 10;
+  string file_name = 11;
+  string file_mime = 12;
+  int64 file_size = 13;
+  Rich rich = 14;
+  string sticker_set_id = 24;
+  string sticker_id = 25;
+}
+message Receipt { Message message = 1; }
+
+message HistoryRequest {
+  string chat = 1;
+  repeated int32 positions = 2 [packed=false];
+}
+message History {
+  map<int32, Message> messages = 1;
+}
+message ShortcutsRequest {
+  int32 position = 1;
+  int32 count = 2;
+  int64 version = 3;
+}
+message Shortcut {
+  string id = 1;
+  int32 type = 2;
+  int32 position = 3;
+}
+message ShortcutsResponse {
+  repeated Shortcut shortcuts = 1;
+  bool has_more = 2;
+  int64 version = 3;
+}
+message TopicSummariesRequest {
+  repeated string thread_ids = 1;
+  int32 last_message_count = 2;
+}
+message TopicSummariesResponse {
+  map<string, TopicInfo> threads = 1;
+  map<string, Message> last_replies = 3;
+  map<string, TopicExcerpt> excerpts = 4;
+}
+message TopicInfo {
+  string id = 1;
+  string chat = 2;
+  string root = 7;
+  int32 last_position = 9;
+  int32 reply_count = 11;
+}
+message TopicExcerpt {
+  Message root = 1;
+  repeated Message replies = 2;
+}
+message TopicRequest {
+  string thread = 1;
+  repeated int32 positions = 2 [packed=false];
+  bool only_visible = 3;
+  string chat = 9;
+  int32 channel_type = 10;
+}
+message TopicResponse {
+  map<int32, Message> messages = 1;
+  string chat = 2;
+  string thread = 7;
+}
+message FeedRequest {
+  int32 type = 1;
+  int32 pull = 2;
+  int64 cursor = 3;
+  int32 count = 4;
+  int64 folder = 5;
+}
+message Feed {
+  map<string, Conversation> chats = 1;
+  map<string, Message> messages = 2;
+  repeated Entry cards = 3;
+  int64 next = 4;
+}
+message Entry {
+  string id = 1;
+  int32 type = 2;
+  int32 status = 10;
+  bool hidden = 11;
+}
+message Conversation {
+  string id = 1;
+  int32 type = 2;
+  string latest = 3;
+  string name = 4;
+  Avatar avatar = 5;
+  string owner = 6;
+  string description = 11;
+  Announcement announcement = 24;
+  Avatar mini_avatar = 52;
+  int32 unread = 7;
+  int32 members = 12;
+  int32 users = 16;
+  int32 position = 15;
+  int32 mode = 39;
+}
+message Announcement {
+  string content = 1;
+  int64 updated = 2;
+  string editor = 3;
+  string doc_url = 4;
+}
+message Link {
+  string href = 1;
+  string text = 2;
+  bool custom = 9;
+  int32 scene = 10;
+}
+message Code { string text = 2; }
+message RecallRequest { string id = 1; }
+message RecallResponse { string message = 1; }
+message PacketKeys { repeated string ids = 1; }
+message PacketBatch { map<string, Packet> packets = 1; }
+message ForwardBatch {
+  repeated int64 ids = 1 [packed=false];
+  Message last = 3;
+}
+message MessageKeys { repeated string ids = 1; }
+message MessageBatch { map<string, Message> messages = 1; }
+
+message Avatar {
+  string key = 1;
+  repeated string urls = 2;
+  repeated string secure_urls = 6;
+  int32 width = 3;
+  int32 height = 4;
+}
+message AvatarSet {
+  string key = 1;
+  string image_key = 4;
+  Avatar original = 2;
+  Avatar thumbnail = 3;
+  Avatar middle = 5;
+  Avatar thumbnail_webp = 6;
+}
+message Member {
+  string id = 1;
+  string name = 2;
+  AvatarSet avatars = 3;
+  string avatar_url = 5;
+  Avatar image = 29;
+}
+message MemberRequest { repeated string ids = 1; }
+message MemberResponse { map<string, Member> members = 1; }

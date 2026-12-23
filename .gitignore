@@ -1,0 +1,7 @@
+/bin/
+/Finch.app/
+.DS_Store
+*.db
+*.db-*
+*.sqlite*
+.env*

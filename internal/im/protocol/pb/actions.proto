@@ -1,0 +1,101 @@
+syntax = "proto3";
+package finch.im;
+option go_package = "finch/internal/im/protocol/pb";
+import "internal/im/protocol/pb/chat.proto";
+
+message ReadRequest {
+  string chat = 1;
+  repeated string ids = 2;
+  int32 position = 3;
+}
+message ReadReceipt {
+  int32 unread = 2;
+  int32 position = 6;
+}
+message Reaction {
+  string id = 1;
+  string emoji = 2;
+}
+message ReactionReceipt { int32 count = 1; }
+message Transmit {
+  repeated string chats = 1;
+  string id = 2;
+  map<string,string> cids = 3;
+}
+message Merge {
+  repeated string ids = 1;
+  repeated string chats = 2;
+  map<string,string> cids = 3;
+  string locale = 4;
+  int32 kind = 9;
+}
+message ThreadReceipt {
+  string chat = 1;
+  Message message = 2;
+  bool failed = 4;
+  string cid = 5;
+}
+message TransmitReceipt {
+  map<string,Message> messages = 1;
+  map<string,ThreadReceipt> threads = 3;
+}
+message MergeReceipt {
+  map<string,Message> messages = 1;
+  map<string,string> failures = 2;
+  map<string,ThreadReceipt> threads = 4;
+}
+message Transcript {
+  repeated Message messages = 1;
+  string name = 3;
+}
+message Voice {
+  string key = 1;
+  int32 duration = 2;
+  int64 size = 3;
+}
+message ChatIDs { repeated string ids = 1; }
+message ChatBatch { map<string, Conversation> chats = 1; }
+message InlinePhoto {
+  string original = 4;
+  int32 width = 7;
+  int32 height = 8;
+  ImageSetV2 image = 17;
+}
+
+message ReactionQuery {
+  repeated string ids = 1;
+  bool users = 2;
+  bool chatters = 3;
+}
+message ReactionGroup {
+  string type = 1;
+  int32 count = 2;
+  repeated string users = 3;
+  repeated string chatters = 4;
+}
+message MessageReactions {
+  string id = 1;
+  repeated ReactionGroup groups = 2;
+}
+message MyReaction {
+  string user = 1;
+  string id = 2;
+  string type = 3;
+  bool cancelled = 4;
+}
+message ReactionList {
+  repeated MessageReactions messages = 1;
+  repeated MyReaction mine = 2;
+}
+message ReactionPush { repeated MessageReactions messages = 1; }
+message StickerQuery { int32 position = 1; int32 count = 2; }
+message StickerSummary { string title = 1; }
+message Sticker {
+  string key = 1;
+  int32 position = 2;
+  AvatarSet image = 4;
+  StickerSummary summary = 5;
+  string set_id = 8;
+  string id = 9;
+}
+message StickerList { repeated Sticker stickers = 1; }
