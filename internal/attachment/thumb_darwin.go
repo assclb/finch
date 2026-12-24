@@ -7,8 +7,9 @@ package attachment
 #include <ImageIO/ImageIO.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <math.h>
 
-static int decodeNativeThumb(const void *bytes, size_t length, int maxPixel, int *origW, int *origH, unsigned char **outRGBA, int *outW, int *outH) {
+static int decodeNativeThumb(const void *bytes, size_t length, int maxW, int maxH, int *origW, int *origH, unsigned char **outRGBA, int *outW, int *outH) {
 	CFDataRef data = CFDataCreate(kCFAllocatorDefault, (const UInt8 *)bytes, (CFIndex)length);
 	if (!data) return 0;
 	CGImageSourceRef src = CGImageSourceCreateWithData(data, NULL);
@@ -19,16 +20,38 @@ static int decodeNativeThumb(const void *bytes, size_t length, int maxPixel, int
 		return 0;
 	}
 
+	int effW = 0, effH = 0;
 	CFDictionaryRef props = CGImageSourceCopyPropertiesAtIndex(src, 0, NULL);
 	if (props) {
 		CFNumberRef pw = (CFNumberRef)CFDictionaryGetValue(props, kCGImagePropertyPixelWidth);
 		CFNumberRef ph = (CFNumberRef)CFDictionaryGetValue(props, kCGImagePropertyPixelHeight);
-		int w = 0, h = 0;
+		CFNumberRef po = (CFNumberRef)CFDictionaryGetValue(props, kCGImagePropertyOrientation);
+		int w = 0, h = 0, orient = 1;
 		if (pw) CFNumberGetValue(pw, kCFNumberIntType, &w);
 		if (ph) CFNumberGetValue(ph, kCFNumberIntType, &h);
+		if (po) CFNumberGetValue(po, kCFNumberIntType, &orient);
+		if (orient >= 5 && orient <= 8) {
+			int tmp = w; w = h; h = tmp;
+		}
+		effW = w;
+		effH = h;
 		*origW = w;
 		*origH = h;
 		CFRelease(props);
+	}
+
+	// Compute exact longest-side target so ImageIO scales to fit (maxW, maxH)
+	// in a single high-quality pass without triggering a blurry second rescale.
+	int maxPixel = maxW > maxH ? maxW : maxH;
+	if (effW > 0 && effH > 0) {
+		double scaleW = (double)maxW / (double)effW;
+		double scaleH = (double)maxH / (double)effH;
+		double scale = scaleW < scaleH ? scaleW : scaleH;
+		if (scale > 1.0) scale = 1.0;
+		int maxDim = effW > effH ? effW : effH;
+		int target = (int)ceil((double)maxDim * scale);
+		if (target < 1) target = 1;
+		maxPixel = target;
 	}
 
 	CFNumberRef maxNum = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &maxPixel);
@@ -59,7 +82,7 @@ static int decodeNativeThumb(const void *bytes, size_t length, int maxPixel, int
 
 	int tw = (int)CGImageGetWidth(img);
 	int th = (int)CGImageGetHeight(img);
-	if (tw <= 0 || th <= 0 || tw > maxPixel+2 || th > maxPixel+2) {
+	if (tw <= 0 || th <= 0 || tw > maxPixel+4 || th > maxPixel+4) {
 		CGImageRelease(img);
 		return 0;
 	}
@@ -85,6 +108,7 @@ static int decodeNativeThumb(const void *bytes, size_t length, int maxPixel, int
 		CGImageRelease(img);
 		return 0;
 	}
+	CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
 	CGContextDrawImage(ctx, CGRectMake(0, 0, tw, th), img);
 	CGContextRelease(ctx);
 	CGImageRelease(img);
@@ -111,13 +135,12 @@ import (
 // decodeScaledNative uses macOS ImageIO subsampled thumbnail decoding so high-megapixel
 // photos (24MP-100MP JPEGs or HEICs) never allocate a full-resolution bitmap in Go RAM.
 func decodeScaledNative(data []byte, maxW, maxH int) (*image.RGBA, image.Point, bool) {
-	if len(data) == 0 {
+	if len(data) == 0 || maxW <= 0 || maxH <= 0 {
 		return nil, image.Point{}, false
 	}
-	maxPx := max(maxW, maxH)
 	var origW, origH, outW, outH C.int
 	var ptr *C.uchar
-	ok := C.decodeNativeThumb(unsafe.Pointer(&data[0]), C.size_t(len(data)), C.int(maxPx), &origW, &origH, &ptr, &outW, &outH)
+	ok := C.decodeNativeThumb(unsafe.Pointer(&data[0]), C.size_t(len(data)), C.int(maxW), C.int(maxH), &origW, &origH, &ptr, &outW, &outH)
 	if ok == 0 || ptr == nil {
 		return nil, image.Point{}, false
 	}
@@ -132,12 +155,12 @@ func decodeScaledNative(data []byte, maxW, maxH int) (*image.RGBA, image.Point, 
 	src := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), tw*th*4)
 	copy(rgba.Pix, src)
 
-	// Fit within both maxW and maxH if aspect ratio makes one side exceed its bound.
+	// Guard against 1-2px rounding overflow only; use CatmullRom to preserve text sharpness.
 	if tw > maxW || th > maxH {
 		scale := min(float64(maxW)/float64(tw), float64(maxH)/float64(th))
 		nw, nh := max(1, int(float64(tw)*scale)), max(1, int(float64(th)*scale))
 		dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
-		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), rgba, rgba.Bounds(), draw.Src, nil)
+		draw.CatmullRom.Scale(dst, dst.Bounds(), rgba, rgba.Bounds(), draw.Src, nil)
 		rgba = dst
 	}
 	return rgba, image.Pt(ow, oh), true

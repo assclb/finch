@@ -53,7 +53,7 @@ func BenchmarkMedia4K(b *testing.B) {
 			}
 			pixels, err := attachment.Preview(in)
 			in.Close()
-			if err != nil || pixels.Bounds().Size() != image.Pt(2048, 1152) {
+			if err != nil || pixels.Bounds().Size() != image.Pt(3840, 2160) {
 				b.Fatal("preview size", err)
 			}
 		}

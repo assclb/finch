@@ -107,7 +107,7 @@ func (a *App) recognizeAsset(f *localAsset) {
 		var data []byte
 		if err == nil {
 			defer in.Close()
-			data, err = attachment.DisplayPNG(in, f.ref.MIME, 2048, 2048)
+			data, err = attachment.DisplayPNG(in, f.ref.MIME, 4096, 8192)
 		}
 		return func() {
 			if err != nil || len(data) == 0 {
@@ -130,7 +130,7 @@ func (a *App) pinAsset(f *localAsset, closeInline bool) {
 		var data []byte
 		if err == nil {
 			defer in.Close()
-			data, err = attachment.DisplayPNG(in, f.ref.MIME, 2560, 2560)
+			data, err = attachment.DisplayPNG(in, f.ref.MIME, 8192, 8192)
 		}
 		return func() {
 			if err != nil || len(data) == 0 {
@@ -196,9 +196,28 @@ func (a *App) viewerContent(c *ui.Context, f *localAsset, w, h float32) {
 		return
 	}
 	width, height := w-54, h-186
+	var natW, natH, fitScale, actualZoom, maxZoom float32
+	maxZoom = 5
+	if a.display.bitmap != nil {
+		bw, bh := a.display.bitmap.Size()
+		if bw > 0 && bh > 0 {
+			// Treat bitmap pixels at Retina 2x density so small screenshots open
+			// at crisp 1:1 without upscaling blur, while large/long images fit cleanly.
+			natW, natH = float32(bw)/2, float32(bh)/2
+			rW, rH := natW, natH
+			if v.rotate%180 != 0 {
+				rW, rH = natH, natW
+			}
+			fitScale = min(float32(1), width/rW, height/rH)
+			if fitScale > 0 {
+				actualZoom = 1 / fitScale
+				maxZoom = min(float32(16), max(float32(5), actualZoom*2))
+			}
+		}
+	}
 	if f.ref.Image && v.player == nil {
 		if c.Shortcut(ui.Cmd, ui.KeyEqual) {
-			v.zoom = min(5, v.zoom+.5)
+			v.zoom = min(maxZoom, v.zoom+.5)
 		}
 		if c.Shortcut(ui.Cmd, ui.KeyMinus) {
 			v.zoom = max(1, v.zoom-.5)
@@ -218,19 +237,31 @@ func (a *App) viewerContent(c *ui.Context, f *localAsset, w, h float32) {
 			if v.rotate != 0 {
 				el.Rotate(float32(v.rotate))
 			}
-		} else {
-			iw, ih := width, height
+		} else if a.display.bitmap != nil && natW > 0 && natH > 0 {
+			// Apply zoom directly to layout dimensions (instead of GPU Transform.Scale)
+			// so mygo's mipmap selector samples the full native texture when zoomed in.
+			drawW := max(1, natW*fitScale*v.zoom)
+			drawH := max(1, natH*fitScale*v.zoom)
+			visW, visH := drawW, drawH
 			if v.rotate%180 != 0 {
-				iw, ih = height, width
+				visW, visH = drawH, drawW
 			}
-			dx, dy := width*(v.zoom-1)/2, height*(v.zoom-1)/2
-			el := ui.Image(c, a.display.bitmap).Size(iw, ih).Fit(ui.Contain).Scale(v.zoom, v.zoom)
-			if v.rotate != 0 {
-				el.Rotate(float32(v.rotate))
+			dx, dy := max(float32(0), (visW-width)/2), max(float32(0), (visH-height)/2)
+			v.offset.X = max(-dx, min(dx, v.offset.X))
+			v.offset.Y = max(-dy, min(dy, v.offset.Y))
+			holder := ui.Box(c).Size(visW, visH).Shrink(0).Center()
+			if dx > 0 || dy > 0 {
+				holder.Draggable(&v.offset, ui.DraggableOptions{
+					Rigid:  true,
+					Bounds: &ui.Rect{X: -dx, Y: -dy, W: 2 * dx, H: 2 * dy},
+				})
 			}
-			if v.zoom > 1 {
-				el.Draggable(&v.offset, ui.DraggableOptions{Rigid: true, Bounds: &ui.Rect{X: -dx, Y: -dy, W: 2 * dx, H: 2 * dy}})
-			}
+			holder.Children(func() {
+				el := ui.Image(c, a.display.bitmap).Size(drawW, drawH).Shrink(0).Fit(ui.FillBox)
+				if v.rotate != 0 {
+					el.Rotate(float32(v.rotate))
+				}
+			})
 		}
 	})
 	ui.Row(c).Center().Gap(10).Children(func() {
@@ -242,7 +273,9 @@ func (a *App) viewerContent(c *ui.Context, f *localAsset, w, h float32) {
 			if v.player == nil {
 				if tool(c, "缩小", "minus.magnifyingglass", false) {
 					v.zoom = max(1, v.zoom-.5)
-					v.offset = ui.Point{}
+					if v.zoom == 1 {
+						v.offset = ui.Point{}
+					}
 				}
 				if action(c, number(int(v.zoom*100))+"%") {
 					v.zoom = 1
@@ -250,7 +283,28 @@ func (a *App) viewerContent(c *ui.Context, f *localAsset, w, h float32) {
 					v.offset = ui.Point{}
 				}
 				if tool(c, "放大", "plus.magnifyingglass", false) {
-					v.zoom = min(5, v.zoom+.5)
+					v.zoom = min(maxZoom, v.zoom+.5)
+				}
+				if actualZoom > 1.05 {
+					atActual := v.zoom >= actualZoom-0.05 && v.zoom <= actualZoom+0.05
+					label := "1:1"
+					if atActual {
+						label = "适应窗口"
+					}
+					if action(c, label) {
+						if atActual {
+							v.zoom = 1
+							v.offset = ui.Point{}
+						} else {
+							v.zoom = actualZoom
+							visH := natH
+							if v.rotate%180 != 0 {
+								visH = natW
+							}
+							// Start tall screenshots at the top rather than the middle.
+							v.offset = ui.Point{X: 0, Y: max(float32(0), (visH-height)/2)}
+						}
+					}
 				}
 			}
 			if tool(c, "旋转 90°", "rotate.right", v.rotate != 0) {

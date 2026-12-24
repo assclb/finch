@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"io"
+	"math"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -17,6 +18,8 @@ import (
 
 const (
 	maxPixels        = 100_000_000
+	maxPreviewSide   = 8192
+	maxPreviewPixels = 16_000_000
 	nativeThumbAbove = 2_000_000
 )
 
@@ -34,8 +37,38 @@ func StickerPreview(in io.ReadSeeker) (*image.RGBA, error) {
 	return img, err
 }
 
+func previewBounds(srcW, srcH int) (int, int) {
+	if srcW <= 0 || srcH <= 0 {
+		return maxPreviewSide, maxPreviewSide
+	}
+	scale := 1.0
+	if srcW > maxPreviewSide {
+		scale = min(scale, float64(maxPreviewSide)/float64(srcW))
+	}
+	if srcH > maxPreviewSide {
+		scale = min(scale, float64(maxPreviewSide)/float64(srcH))
+	}
+	if pixels := float64(srcW) * float64(srcH) * scale * scale; pixels > maxPreviewPixels {
+		scale *= math.Sqrt(maxPreviewPixels / pixels)
+	}
+	if scale >= 1.0 {
+		return srcW, srcH
+	}
+	return max(1, int(math.Round(float64(srcW)*scale))), max(1, int(math.Round(float64(srcH)*scale)))
+}
+
+// Preview decodes an image for full-screen viewing, preserving 1:1 native
+// pixels for Retina/4K and tall screenshots up to 16 MP / 8192 px per side
+// while safely downsampling huge camera photos (24MP-100MP).
 func Preview(in io.ReadSeeker) (*image.RGBA, error) {
-	img, _, err := decode(in, 2048, 1536)
+	w, h := maxPreviewSide, maxPreviewSide
+	if cfg, _, err := image.DecodeConfig(in); err == nil && cfg.Width > 0 && cfg.Height > 0 {
+		w, h = previewBounds(cfg.Width, cfg.Height)
+	}
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	img, _, err := decode(in, w, h)
 	return img, err
 }
 
@@ -58,8 +91,10 @@ func decode(in io.ReadSeeker, w, h int) (*image.RGBA, image.Point, error) {
 	if _, err = in.Seek(0, io.SeekStart); err != nil {
 		return nil, image.Point{}, err
 	}
-	// Subsample high-megapixel photos natively (e.g. iPhone 24MP/48MP) to avoid huge RAM spikes.
-	if cfg.Width*cfg.Height > nativeThumbAbove {
+	// Subsample high-megapixel photos natively only when downscaling is actually
+	// needed (e.g. thumbnails or 24MP/48MP photos), avoiding resampling crisp screenshots.
+	needsScale := cfg.Width > w || cfg.Height > h
+	if needsScale && cfg.Width*cfg.Height > nativeThumbAbove {
 		if raw, readErr := io.ReadAll(io.LimitReader(in, 64<<20)); readErr == nil {
 			if img, size, ok := decodeScaledNative(raw, w, h); ok {
 				return img, size, nil
@@ -75,11 +110,17 @@ func decode(in io.ReadSeeker, w, h int) (*image.RGBA, image.Point, error) {
 	}
 	size := image.Pt(cfg.Width, cfg.Height)
 	scale := min(1.0, float64(w)/float64(cfg.Width), float64(h)/float64(cfg.Height))
-	if rgba, ok := src.(*image.RGBA); ok && scale == 1 {
-		return rgba, size, nil
+	if scale == 1 {
+		if rgba, ok := src.(*image.RGBA); ok {
+			return rgba, size, nil
+		}
+		b := src.Bounds()
+		dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
+		return dst, size, nil
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(cfg.Width)*scale)), max(1, int(float64(cfg.Height)*scale))))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	dst := image.NewRGBA(image.Rect(0, 0, max(1, int(math.Round(float64(cfg.Width)*scale))), max(1, int(math.Round(float64(cfg.Height)*scale)))))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 	return dst, size, nil
 }
 
@@ -100,13 +141,17 @@ func ClipboardPNG(in io.Reader, mime string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// DisplayPNG returns PNG bytes bounded to (maxW, maxH) for OCR or floating
-// native preview windows, avoiding 4K/8K full-resolution memory spikes while
-// keeping text crisp.
+// DisplayPNG returns PNG bytes bounded to (maxW, maxH) and the 16MP preview
+// budget for OCR or floating native preview windows, preserving crisp Retina
+// PNG screenshots untouched while guarding against 48MP memory spikes.
 func DisplayPNG(in io.ReadSeeker, mime string, maxW, maxH int) ([]byte, error) {
-	if cfg, _, err := image.DecodeConfig(in); err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= maxW && cfg.Height <= maxH {
-		if _, err = in.Seek(0, io.SeekStart); err == nil && mime == "image/png" {
-			return io.ReadAll(in)
+	if cfg, _, err := image.DecodeConfig(in); err == nil && cfg.Width > 0 && cfg.Height > 0 {
+		pw, ph := previewBounds(cfg.Width, cfg.Height)
+		maxW, maxH = min(maxW, pw), min(maxH, ph)
+		if cfg.Width <= maxW && cfg.Height <= maxH {
+			if _, err = in.Seek(0, io.SeekStart); err == nil && mime == "image/png" {
+				return io.ReadAll(in)
+			}
 		}
 	}
 	if _, err := in.Seek(0, io.SeekStart); err != nil {

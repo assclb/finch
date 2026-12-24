@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"image"
 	"sync"
 	"testing"
 
@@ -346,6 +347,22 @@ func TestImageViewerRotateAndZoomShortcuts(t *testing.T) {
 	}
 	if a.display.asset != nil {
 		t.Fatal("expected opening independent floating window to close inline viewer")
+	}
+
+	// High-res Retina screenshot offers 1:1 actual-size toggle and starts tall images at the top.
+	a.display.asset = a.media.items["cover"]
+	a.display.zoom = 1
+	a.display.bitmap = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1520, 4728)))
+	tt.Frame()
+	click(t, tt, "1:1")
+	tt.Frame()
+	if a.display.zoom <= 3.0 || a.display.offset.Y <= 0 {
+		t.Fatalf("expected 1:1 zoom on tall screenshot to zoom in and align to top, got zoom=%v offset=%+v", a.display.zoom, a.display.offset)
+	}
+	click(t, tt, "适应窗口")
+	tt.Frame()
+	if a.display.zoom != 1 || a.display.offset != (ui.Point{}) {
+		t.Fatalf("expected fit toggle to reset zoom and offset, got zoom=%v offset=%+v", a.display.zoom, a.display.offset)
 	}
 }
 

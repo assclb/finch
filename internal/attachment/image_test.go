@@ -24,8 +24,8 @@ func TestDecodeSizes(t *testing.T) {
 		t.Fatal(source, err)
 	}
 	preview, err := attachment.Preview(reader())
-	if err != nil || preview.Bounds().Size() != image.Pt(2048, 1024) {
-		t.Fatal("preview size", err)
+	if err != nil || preview.Bounds().Size() != image.Pt(2560, 1280) {
+		t.Fatal("preview size", preview.Bounds().Size(), err)
 	}
 	raw, err := attachment.ClipboardPNG(reader(), "image/png")
 	if err != nil || !bytes.Equal(raw, buf.Bytes()) {
@@ -74,7 +74,36 @@ func TestHighMegapixelPhonePhoto(t *testing.T) {
 		t.Fatalf("unexpected thumb result: src=%v thumb=%v", src, thumb.Bounds().Size())
 	}
 	preview, err := attachment.Preview(bytes.NewReader(buf.Bytes()))
-	if err != nil || preview.Bounds().Dx() > 2048 || preview.Bounds().Dy() > 1536 {
-		t.Fatalf("Preview failed on 24.47MP JPEG: err=%v size=%v", err, preview)
+	if err != nil || preview.Bounds().Dx()*preview.Bounds().Dy() > 16_500_000 || preview.Bounds().Dx() < 4000 {
+		t.Fatalf("Preview failed on 24.47MP JPEG: err=%v size=%v", err, preview.Bounds().Size())
+	}
+}
+
+func TestPreviewPreservesRetinaAndLongScreenshots(t *testing.T) {
+	enc := png.Encoder{CompressionLevel: png.NoCompression}
+	// Retina desktop screenshot (3828x1864) and tall screenshot (1520x4728) keep 1:1 native pixels.
+	for _, want := range []image.Point{{3828, 1864}, {1520, 4728}} {
+		var buf bytes.Buffer
+		if err := enc.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, want.X, want.Y))); err != nil {
+			t.Fatal(err)
+		}
+		got, err := attachment.Preview(bytes.NewReader(buf.Bytes()))
+		if err != nil || got.Bounds().Size() != want {
+			t.Fatalf("expected native %v, got %v err=%v", want, got.Bounds().Size(), err)
+		}
+	}
+
+	// Ultra-long screenshot (1520x9542) scales only to maxPreviewSide (8192), keeping crisp ~1305px width.
+	var longBuf bytes.Buffer
+	if err := enc.Encode(&longBuf, image.NewNRGBA(image.Rect(0, 0, 1520, 9542))); err != nil {
+		t.Fatal(err)
+	}
+	gotLong, err := attachment.Preview(bytes.NewReader(longBuf.Bytes()))
+	if err != nil {
+		t.Fatalf("long screenshot preview failed: %v", err)
+	}
+	sz := gotLong.Bounds().Size()
+	if sz.Y > 8192 || sz.X < 1280 {
+		t.Fatalf("expected crisp long screenshot (~1305x8192), got %v", sz)
 	}
 }
