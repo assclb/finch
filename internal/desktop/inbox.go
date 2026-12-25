@@ -40,6 +40,9 @@ func (r inboxRetry) hint(problem string, now time.Time) string {
 // itself runs on the UI thread, like a menu action.
 func (a *App) RefreshInbox() {
 	if a.live != nil {
+		if !a.live.online {
+			a.live.nudgeStream()
+		}
 		a.refreshInbox()
 	}
 }

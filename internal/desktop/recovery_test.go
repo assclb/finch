@@ -126,3 +126,43 @@ func TestRepairPushAndReconnect(t *testing.T) {
 		t.Fatal("replay incremented unread")
 	}
 }
+
+func TestWakeSyncInterruptsReconnectBackoff(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	wake := make(chan struct{}, 1)
+	attempts := make(chan int, 8)
+	count := 0
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		readStreamWithWake(ctx, protocol.New(protocol.Account{ID: "11"}, nil), nil, func(context.Context) (*websocket.Conn, error) {
+			count++
+			attempts <- count
+			if count >= 4 {
+				cancel()
+			}
+			return nil, context.DeadlineExceeded
+		}, wake, func(streamEvent) error { return nil })
+	}()
+	// Wait for 1st failure (backoff=1s), then 2nd failure (backoff=2s), then 3rd failure (backoff=4s).
+	// Immediately signal wake after 3rd attempt and verify 4th attempt runs within 300ms (not 4s!).
+	for range 3 {
+		select {
+		case <-attempts:
+		case <-time.After(4 * time.Second):
+			t.Fatal("timed out waiting for backoff attempts")
+		}
+	}
+	start := time.Now()
+	wake <- struct{}{}
+	select {
+	case <-attempts:
+		if time.Since(start) > 500*time.Millisecond {
+			t.Fatalf("wake did not interrupt backoff quickly: %v", time.Since(start))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("4th attempt never ran after wake")
+	}
+	<-done
+}

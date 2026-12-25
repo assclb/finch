@@ -196,6 +196,7 @@ func (s *shell) activate(creds *account.Credentials) error {
 	s.authGen++
 	gen := s.authGen
 	s.app, s.db, s.cancel, s.creds, s.session = app, db, cancel, creds, session
+	s.lastWakeSync = time.Now()
 	s.authMu.Unlock()
 
 	if oldCancel != nil {

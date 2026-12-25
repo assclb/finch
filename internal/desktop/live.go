@@ -36,6 +36,7 @@ type connection struct {
 	startupRetry     inboxRetry
 	next, problem    string
 	startStream      func(func())
+	wakeStream       chan struct{}
 	pushes           chan streamEvent
 	pendingNotices   map[string][]im.Message
 	wake             func() bool

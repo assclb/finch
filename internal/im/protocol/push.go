@@ -80,12 +80,17 @@ func (c *Client) ReadPushUpdates(ctx context.Context, ws *websocket.Conn, delive
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
+	readTimeout := c.readTimeout
+	if readTimeout <= 0 {
+		readTimeout = max(3*interval, 90*time.Second)
+	}
 	var hbWG sync.WaitGroup
 	hbWG.Add(1)
 	go func() {
 		defer hbWG.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
+		lastWall := time.Now().Unix()
 		for {
 			select {
 			case <-done:
@@ -93,9 +98,17 @@ func (c *Client) ReadPushUpdates(ctx context.Context, ws *websocket.Conn, delive
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				nowWall := time.Now().Unix()
+				slept := interval >= time.Second && nowWall-lastWall > int64(interval/time.Second)+15
+				lastWall = nowWall
 				if err := write(&pb.Packet{Command: 4, PayloadType: 1}); err != nil {
 					reportWriteErr(err)
 					return
+				}
+				// After system sleep or App Nap, tighten the read deadline so a
+				// half-open socket behind Wi-Fi/NAT/TUN reconnects within 10s.
+				if slept {
+					_ = ws.SetReadDeadline(time.Now().Add(min(readTimeout, 10*time.Second)))
 				}
 			}
 		}
@@ -105,6 +118,7 @@ func (c *Client) ReadPushUpdates(ctx context.Context, ws *websocket.Conn, delive
 		hbWG.Wait()
 	}()
 	for {
+		_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
 		var raw []byte
 		err := websocket.Message.Receive(ws, &raw)
 		if ctx.Err() != nil {
@@ -177,28 +191,34 @@ func encodeFrame(packet *pb.Packet, now time.Time) ([]byte, error) {
 	return frame, nil
 }
 
-func framePayloadType(raw []byte) string {
-	b := raw
-	for len(b) > 0 {
-		num, typ, n := protowire.ConsumeTag(b)
-		if n < 0 {
-			return ""
-		}
-		b = b[n:]
-		if num == 7 && typ == protowire.BytesType {
-			s, m := protowire.ConsumeString(b)
-			if m < 0 {
-				return ""
+func frameMeta(raw []byte) (service uint64, payloadType string) {
+	walkWireFields(raw, func(num protowire.Number, typ protowire.Type, val []byte) bool {
+		if num == 3 && typ == protowire.VarintType {
+			if v, n := protowire.ConsumeVarint(val); n >= 0 {
+				service = v
 			}
-			return strings.ToLower(strings.TrimSpace(s))
+		} else if num == 7 && typ == protowire.BytesType {
+			if s, n := protowire.ConsumeString(val); n >= 0 {
+				payloadType = strings.ToLower(strings.TrimSpace(s))
+			}
 		}
-		m := protowire.ConsumeFieldValue(num, typ, b)
-		if m < 0 {
-			return ""
+		return true
+	})
+	return service, payloadType
+}
+
+func packetField11Cmd(raw []byte) int32 {
+	var cmd int32
+	walkWireFields(raw, func(num protowire.Number, typ protowire.Type, val []byte) bool {
+		if num == 11 && typ == protowire.VarintType {
+			if v, n := protowire.ConsumeVarint(val); n >= 0 {
+				cmd = int32(v)
+				return false
+			}
 		}
-		b = b[m:]
-	}
-	return ""
+		return true
+	})
+	return cmd
 }
 
 func parseFrame(raw []byte) (*pb.Packet, error) {
@@ -206,7 +226,11 @@ func parseFrame(raw []byte) (*pb.Packet, error) {
 	if len(raw) > maxPacket || decode.Unmarshal(raw, &frame) != nil || len(frame.Payload) == 0 {
 		return nil, ErrPacket
 	}
-	payloadType := framePayloadType(raw)
+	service, payloadType := frameMeta(raw)
+	if service != 0 && service != 1 {
+		// Ignore non-IM Frontier sideband frames (e.g. docs/calendar/call notices).
+		return nil, nil
+	}
 	if payloadType == "json" {
 		return nil, nil
 	}
@@ -242,7 +266,13 @@ func parseFrame(raw []byte) (*pb.Packet, error) {
 		return nil, nil
 	}
 	var p pb.Packet
-	if decode.Unmarshal(data, &p) != nil || p.Command == 0 {
+	if decode.Unmarshal(data, &p) != nil {
+		return nil, ErrPacket
+	}
+	if p.Command == 0 {
+		p.Command = packetField11Cmd(data)
+	}
+	if p.Command == 0 {
 		return nil, ErrPacket
 	}
 	return &p, nil

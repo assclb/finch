@@ -35,10 +35,11 @@ type shell struct {
 	prefsLoaded       bool
 	themeOff          func()
 
-	authMu  sync.Mutex
-	authGen uint64
-	notifMu sync.Mutex
-	notifs  []*mygo.Notification
+	authMu       sync.Mutex
+	authGen      uint64
+	notifMu      sync.Mutex
+	notifs       []*mygo.Notification
+	lastWakeSync time.Time
 
 	restoring bool
 	quitting  bool

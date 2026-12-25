@@ -35,10 +35,12 @@ func NewReconnectingSession(ctx context.Context, db *storage.Store, client Strea
 
 func (a *App) bindStream(ctx context.Context, client StreamService, first *websocket.Conn, open OpenStream) {
 	q := make(chan streamEvent, 8)
+	wake := make(chan struct{}, 1)
 	a.live.pushes = q
+	a.live.wakeStream = wake
 	a.live.streaming = true
 	a.live.startStream = func(invalidate func()) {
-		go readStream(ctx, client, first, open, func(event streamEvent) error {
+		go readStreamWithWake(ctx, client, first, open, wake, func(event streamEvent) error {
 			select {
 			case q <- event:
 				if !a.wakeLive() && invalidate != nil {
@@ -52,7 +54,33 @@ func (a *App) bindStream(ctx context.Context, client StreamService, first *webso
 	}
 }
 
+func (l *connection) nudgeStream() {
+	if l == nil || l.wakeStream == nil {
+		return
+	}
+	select {
+	case l.wakeStream <- struct{}{}:
+	default:
+	}
+}
+
+// WakeSync reconciles the inbox and interrupts any pending reconnect backoff
+// when the user wakes the Mac or brings the window back into focus.
+func (a *App) WakeSync() {
+	if a.live == nil {
+		return
+	}
+	if !a.live.online {
+		a.live.nudgeStream()
+	}
+	a.refreshInbox()
+}
+
 func readStream(ctx context.Context, client StreamService, ws *websocket.Conn, open OpenStream, emit func(streamEvent) error) {
+	readStreamWithWake(ctx, client, ws, open, nil, emit)
+}
+
+func readStreamWithWake(ctx context.Context, client StreamService, ws *websocket.Conn, open OpenStream, wake <-chan struct{}, emit func(streamEvent) error) {
 	var delay time.Duration
 	connectedOnce := false
 	for ctx.Err() == nil {
@@ -103,6 +131,8 @@ func readStream(ctx context.Context, client StreamService, ws *websocket.Conn, o
 		select {
 		case <-ctx.Done():
 			return
+		case <-wake:
+			delay = 0
 		case <-time.After(delay):
 		}
 	}

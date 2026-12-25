@@ -85,11 +85,12 @@ type HistoryPage struct {
 type Exchange func(context.Context, []byte) ([]byte, error)
 
 type Client struct {
-	user       Account
-	exchange   Exchange
-	heartbeat  time.Duration
-	actionHTTP *http.Client
-	actionCSRF func() string
+	user        Account
+	exchange    Exchange
+	heartbeat   time.Duration
+	readTimeout time.Duration
+	actionHTTP  *http.Client
+	actionCSRF  func() string
 }
 
 func New(user Account, exchange Exchange) *Client { return &Client{user: user, exchange: exchange} }
@@ -225,7 +226,7 @@ func (c *Client) callRaw(ctx context.Context, cmd int32, payload []byte, allowAc
 
 // IsReadCommand restricts generic read receipts to explicit lookup commands.
 func IsReadCommand(cmd int32) bool {
-	return cmd == PullReaderStates || cmd == PullReactions || cmd == PullStickers || cmd == PullEmojiResourcesByKeys || cmd == PullFeed || cmd == PullPositions || cmd == PullChats || cmd == PullChatChatters || cmd == PullMembers || cmd == PullShortcuts || cmd == PullUserProfile || cmd == PullTopic || cmd == PullTopicSummaries || cmd == UniversalSearch || cmd == pullByID || cmd == PullChatTopNotice
+	return cmd == PullReaderStates || cmd == PullReactions || cmd == PullStickers || cmd == PullEmojiResourcesByKeys || cmd == PullFeed || cmd == PullPositions || cmd == PullChats || cmd == PullChatChatters || cmd == PullMembers || cmd == PullShortcuts || cmd == PullUserProfile || cmd == PullTopic || cmd == PullTopicSummaries || cmd == UniversalSearch || cmd == pullByID || cmd == pullPackets || cmd == PullChatTopNotice
 }
 
 func hasReadResult(cmd int32, request, response proto.Message) bool {
@@ -280,6 +281,8 @@ func hasReadResult(cmd int32, request, response proto.Message) bool {
 		return cmd == PullChats && len(v.Chats) > 0
 	case *pb.MessageBatch:
 		return cmd == pullByID && len(v.Messages) > 0
+	case *pb.PacketBatch:
+		return cmd == pullPackets && len(v.Packets) > 0
 	default:
 		return false
 	}

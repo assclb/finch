@@ -122,3 +122,63 @@ func TestEncodeFrameRoundTrip(t *testing.T) {
 		t.Fatalf("packet sid=%q command=%d", got.PushId, got.Command)
 	}
 }
+
+func TestReadPushDetectsSilentHalfOpenSocket(t *testing.T) {
+	// 1. A silent server that accepts heartbeats without replying must trip readTimeout.
+	silent := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
+		defer ws.Close()
+		for {
+			var incoming []byte
+			if websocket.Message.Receive(ws, &incoming) != nil {
+				return
+			}
+		}
+	}))
+	defer silent.Close()
+
+	ws, err := websocket.Dial("ws"+strings.TrimPrefix(silent.URL, "http"), "", silent.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := New(Account{ID: "11"}, func(context.Context, []byte) ([]byte, error) { return nil, ErrPacket })
+	client.heartbeat = 25 * time.Millisecond
+	client.readTimeout = 90 * time.Millisecond
+
+	start := time.Now()
+	err = client.ReadPush(t.Context(), ws, func([]im.Message) error { return nil })
+	if err == nil {
+		t.Fatal("expected read timeout error on silent half-open socket")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("half-open socket took too long to time out: %v", time.Since(start))
+	}
+
+	// 2. When the server echoes heartbeat replies (like Feishu Frontier cmd=200),
+	// the stream stays alive cleanly beyond readTimeout.
+	pong, err := encodeFrame(&pb.Packet{Command: 200, PayloadType: 1}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	alive := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
+		defer ws.Close()
+		for {
+			var incoming []byte
+			if websocket.Message.Receive(ws, &incoming) != nil {
+				return
+			}
+			_ = websocket.Message.Send(ws, pong)
+		}
+	}))
+	defer alive.Close()
+
+	ws2, err := websocket.Dial("ws"+strings.TrimPrefix(alive.URL, "http"), "", alive.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 220*time.Millisecond)
+	defer cancel()
+	err = client.ReadPush(ctx, ws2, func([]im.Message) error { return nil })
+	if err != context.DeadlineExceeded {
+		t.Fatalf("expected healthy pong stream to survive until ctx cancel, got %v", err)
+	}
+}

@@ -30,6 +30,8 @@ func TestPullMissingPushBodies(t *testing.T) {
 			if proto.Unmarshal(p.Payload, &keys) != nil || !slices.Equal(keys.Ids, []string{"10", "11"}) {
 				t.Fatal(keys.Ids)
 			}
+			// Real gateway returns Command=1 (ackCommand) carrying the PacketBatch payload.
+			p.Command = ackCommand
 			p.Payload = pack(t, &pb.PacketBatch{Packets: map[string]*pb.Packet{"10": packet("102", 2), "11": packet("101", 1)}})
 		case pullByID:
 			var keys pb.MessageKeys

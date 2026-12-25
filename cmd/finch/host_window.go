@@ -4,6 +4,7 @@ package main
 
 import (
 	"log"
+	"time"
 
 	"finch/internal/account"
 	"finch/internal/desktop"
@@ -156,12 +157,25 @@ func (s *shell) wireFor(app *desktop.App, creds *account.Credentials, migratedLe
 	}
 }
 
+func (s *shell) syncOnWake() {
+	if s.app == nil || s.creds == nil || s.restoring || s.quitting {
+		return
+	}
+	now := time.Now()
+	if !s.lastWakeSync.IsZero() && now.Sub(s.lastWakeSync) < 45*time.Second {
+		return
+	}
+	s.lastWakeSync = now
+	s.app.WakeSync()
+}
+
 func (s *shell) ensureVisible() {
 	if s.app == nil || s.window == nil || s.window.IsDestroyed() {
 		return
 	}
 	if !mygo.App.IsHidden() && s.window.IsVisible() && !s.window.IsMinimized() {
 		s.app.ShowPreview()
+		s.syncOnWake()
 		s.window.Invalidate()
 	}
 }
@@ -172,6 +186,7 @@ func (s *shell) reveal() {
 	}
 	if s.app != nil {
 		s.app.ShowPreview()
+		s.syncOnWake()
 	}
 	if mygo.App.IsHidden() {
 		mygo.App.Show()

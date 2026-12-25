@@ -67,6 +67,25 @@ func TestParseFrameSkipsJSONPayloadTypeField7(t *testing.T) {
 	if err != nil || p != nil {
 		t.Fatalf("expected JSON frame to be safely skipped, got p=%v err=%v", p, err)
 	}
+
+	// Non-IM Frontier service frames (service != 1) are safely skipped.
+	var sideband []byte
+	sideband = appendWireVarint(sideband, 3, 9)
+	sideband = appendWireBytes(sideband, 8, []byte("opaque-sideband"))
+	if p, err := parseFrame(sideband); err != nil || p != nil {
+		t.Fatalf("expected non-IM service frame to be skipped, got p=%v err=%v", p, err)
+	}
+
+	// Newer packets placing command in field 11 when field 3 is omitted still decode cleanly.
+	var pkt11 []byte
+	pkt11 = appendWireVarint(pkt11, 2, 1)
+	pkt11 = appendWireVarint(pkt11, 11, 200)
+	var frame11 []byte
+	frame11 = appendWireVarint(frame11, 3, 1)
+	frame11 = appendWireBytes(frame11, 8, pkt11)
+	if p, err := parseFrame(frame11); err != nil || p == nil || p.Command != 200 {
+		t.Fatalf("expected field 11 command=200, got p=%+v err=%v", p, err)
+	}
 }
 
 func TestLocationCardWithCoordsOnlyAndTruncatedTopNotice(t *testing.T) {
