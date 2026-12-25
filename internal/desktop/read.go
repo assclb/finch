@@ -139,11 +139,17 @@ func (a *App) markRead(id string) {
 			loaded: t.loaded,
 		}
 		if r.chat.Position <= 0 {
-			if len(r.ids) == 0 || p.unread != 1 {
+			if len(r.ids) == 0 && !(r.chat.HasMessages && !r.loaded) {
 				t.readError = "请刷新会话后再标记已读"
 				continue
 			}
-			r.ids = r.ids[:1]
+			if !r.chat.HasMessages {
+				if p.unread != 1 {
+					t.readError = "请刷新会话后再标记已读"
+					continue
+				}
+				r.ids = r.ids[:1]
+			}
 		}
 		t.reading = true
 		t.manualUnread = false
@@ -169,7 +175,7 @@ func (a *App) markRead(id string) {
 				ctx, cancel := context.WithTimeout(l.ctx, 10*time.Second)
 				defer cancel()
 				ids := slices.Clone(r.ids)
-				if !r.loaded && r.chat.Position > 0 && len(ids) < r.before {
+				if !r.loaded && (r.chat.Position > 0 || r.chat.HasMessages) && len(ids) < r.before {
 					if page, err := l.api.History(ctx, r.chat, ""); err == nil {
 						limit := min(max(r.before+10, 20), 50)
 						seen := make(map[string]bool, len(ids))

@@ -378,13 +378,14 @@ func (a *App) jumpToCloudMessage(chatID, msgID string, clearSearch bool) {
 		// Pull a surrounding 50-message context page around m.Position so the user
 		// lands in real conversation context rather than an isolated message.
 		var surrounding []im.Message
-		if hasChat && m.Position > 0 && baseChat.ID != "" {
+		if hasChat && !m.ThreadOnly && m.Position >= 0 && baseChat.ID != "" && (baseChat.Position > 0 || baseChat.HasMessages) {
 			ctxChat := baseChat
 			targetEnd := int32(m.Position) + 15
-			if baseChat.Position > 0 && targetEnd > baseChat.Position {
+			if (baseChat.Position > 0 || baseChat.HasMessages) && targetEnd > baseChat.Position {
 				targetEnd = baseChat.Position
 			}
 			ctxChat.Position = targetEnd
+			ctxChat.HasMessages = true
 			if page, histErr := l.api.History(ctx, ctxChat, ""); histErr == nil && len(page.Messages) > 0 {
 				surrounding = page.Messages
 			}

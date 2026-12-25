@@ -123,7 +123,7 @@ func TestLoginFlow(t *testing.T) {
 }
 
 func TestExchangeHeadersAndReceipt(t *testing.T) {
-	var command, appID, cookie, origin, requestID string
+	var command, appID, cookie, origin, requestID, locale, lgwLocale string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/im/gateway/" {
 			http.NotFound(w, r)
@@ -136,6 +136,7 @@ func TestExchangeHeadersAndReceipt(t *testing.T) {
 		}
 		command, appID, cookie = r.Header.Get("x-command"), r.Header.Get("x-appid"), r.Header.Get("Cookie")
 		origin, requestID = r.Header.Get("Origin"), r.Header.Get("x-request-id")
+		locale, lgwLocale = r.Header.Get("locale"), r.Header.Get("x-lgw-locale")
 		payload, _ := proto.Marshal(&pb.Feed{})
 		receipt, _ := proto.Marshal(&pb.Packet{Cid: "", Command: 1000, PayloadType: 1, Payload: payload})
 		w.Write(receipt)
@@ -155,8 +156,8 @@ func TestExchangeHeadersAndReceipt(t *testing.T) {
 	if len(box.Chats) != 0 {
 		t.Fatalf("chats = %d", len(box.Chats))
 	}
-	if command != "1000" || appID != "161471" || !strings.Contains(cookie, "session=s1") || origin != region.WebOrigin || len(requestID) != 36 {
-		t.Fatalf("headers: command=%q appid=%q cookie=%q origin=%q request=%q", command, appID, cookie, origin, requestID)
+	if command != "1000" || appID != "161471" || !strings.Contains(cookie, "session=s1") || origin != region.WebOrigin || len(requestID) != 36 || locale != "zh_CN" || lgwLocale != "zh_CN" {
+		t.Fatalf("headers: command=%q appid=%q cookie=%q origin=%q request=%q locale=%q lgwLocale=%q", command, appID, cookie, origin, requestID, locale, lgwLocale)
 	}
 }
 

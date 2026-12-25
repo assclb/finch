@@ -146,7 +146,7 @@ type batchPositions struct {
 }
 
 func (p *batchPositions) add(m im.Message) error {
-	if m.Position < 1 || m.Position > math.MaxInt32 || m.ID == "" {
+	if m.Position < 0 || m.Position > math.MaxInt32 || m.ID == "" {
 		return protocol.ErrPacket
 	}
 	if p.byPosition == nil {
@@ -184,7 +184,7 @@ func historyCoverage(chat string, rows []im.Message, from, end int32) (int32, er
 // windows. The next request starts only once the UI committed the last one.
 // Backfilled rows do not increment badges or trigger new-arrival alerts.
 func (a *App) repair(t *thread) {
-	if !t.loaded || t.repairing || t.chat.Position <= t.covered {
+	if !t.loaded || t.repairing || (!t.chat.HasMessages && t.chat.Position <= 0) || t.chat.Position <= t.covered {
 		return
 	}
 	l := a.live

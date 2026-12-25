@@ -844,7 +844,9 @@ func (c *Client) triggerHTTPCardAction(ctx context.Context, m im.Message, btn im
 		return im.Message{}, err
 	}
 	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
 	req.Header.Set("locale", "zh_CN")
+	req.Header.Set("x-lgw-locale", "zh_CN")
 	if c.actionCSRF != nil {
 		if token := strings.TrimSpace(c.actionCSRF()); token != "" {
 			req.Header.Set("x-csrf-token", token)

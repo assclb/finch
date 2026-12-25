@@ -165,10 +165,15 @@ func (a *App) mergeInbox(box protocol.Inbox, token string, version uint64) {
 		if chat.Last.ID != "" && advancesPreview(t.last, chat.Last) {
 			t.last = sidebarMessage(chat.Last)
 		}
+		wasEmpty := !t.chat.HasMessages && t.chat.Position == 0 && t.last.ID == ""
+		chat.HasMessages = chat.HasMessages || t.chat.HasMessages || chat.Position > 0 || chat.Last.ID != "" || t.last.ID != ""
 		chat.Last = im.Message{}
 		fresh := chat.Position >= t.chat.Position && version >= t.readVersion
 		chat.Position = max(t.chat.Position, chat.Position)
 		t.chat = chat
+		if wasEmpty && chat.HasMessages && chat.Position == 0 && t.loaded && t.covered == 0 {
+			t.covered = -1
+		}
 		a.repair(t)
 		p := a.people[chat.ID]
 		p.name = a.chatName(t)

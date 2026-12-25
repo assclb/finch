@@ -195,8 +195,13 @@ func (a *App) executeCardAction(c *ui.Context, m im.Message, btn im.CardButton, 
 				if updated.Position == 0 {
 					updated.Position = m.Position
 				}
-				if _, e := a.db.Sync([]im.Message{updated}); e == nil && a.active == chatID {
-					_ = a.reloadTimeline(false)
+				if _, e := a.db.Sync([]im.Message{updated}); e == nil {
+					if t := l.inbox[chatID]; t != nil && (t.last.ID == updated.ID || advancesPreview(t.last, updated)) {
+						a.previewLast(t, updated)
+					}
+					if a.active == chatID {
+						_ = a.reloadTimeline(false)
+					}
 				}
 			}
 			st.msgRef = key

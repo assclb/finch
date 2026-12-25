@@ -64,6 +64,7 @@ type Chat struct {
 	ID, Name, SelfID, PeerID         string
 	Type, Members, Users, Unread     int
 	Position                         int32
+	HasMessages                      bool
 	Thread                           bool
 	Muted                            bool
 	MutedKnown                       bool
@@ -352,7 +353,7 @@ func (c *Client) List(ctx context.Context, expected, token string) (Inbox, error
 		seen[card.Id] = true
 		muted, mutedKnown := conversationMuted(v)
 		chat := Chat{Owner: v.Owner, Description: v.Description, Announcement: v.Announcement.GetContent(), AvatarURL: avatarURL(v.MiniAvatar, v.Avatar), ID: card.Id, Name: cmp.Or(v.Name, card.Id), SelfID: c.user.ID, PeerID: conversationPeerID(v, c.user.ID), Type: int(v.Type),
-			Members: int(v.Members), Users: int(v.Users), Unread: int(v.Unread), Position: v.Position, Thread: v.Type == 3 || v.Mode == 2 || v.Mode == 3, Muted: muted, MutedKnown: mutedKnown, External: conversationCrossTenant(v)}
+			Members: int(v.Members), Users: int(v.Users), Unread: int(v.Unread), Position: v.Position, HasMessages: v.Latest != "" || v.Position > 0 || v.Unread > 0, Thread: v.Type == 3 || v.Mode == 2 || v.Mode == 3, Muted: muted, MutedKnown: mutedKnown, External: conversationCrossTenant(v)}
 		if item := page.Messages[v.Latest]; item != nil {
 			m, err := message(item, chat)
 			if err != nil || m.ID != v.Latest {
@@ -374,15 +375,15 @@ func (c *Client) History(ctx context.Context, chat Chat, token string) (HistoryP
 	end := chat.Position
 	if token != "" {
 		n, err := strconv.ParseInt(token, 10, 32)
-		if err != nil || n < 1 || n > int64(end) {
+		if err != nil || n < 0 || n > int64(end) {
 			return HistoryPage{}, ErrPacket
 		}
 		end = int32(n)
 	}
-	if end < 1 {
+	if end < 0 || (end == 0 && !chat.HasMessages && chat.Last.ID == "" && token == "") {
 		return HistoryPage{}, nil
 	}
-	start := max(1, end-49)
+	start := max(0, end-49)
 	req := &pb.HistoryRequest{Chat: chat.ID}
 	for i := end; i >= start; i-- {
 		req.Positions = append(req.Positions, i)
@@ -392,7 +393,7 @@ func (c *Client) History(ctx context.Context, chat Chat, token string) (HistoryP
 		return HistoryPage{}, err
 	}
 	var page HistoryPage
-	if start > 1 {
+	if start > 0 {
 		page.Next = strconv.Itoa(int(start - 1))
 	}
 	for pos, v := range body.Messages {

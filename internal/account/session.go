@@ -93,15 +93,12 @@ func (s *Session) Exchange(ctx context.Context, raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	locale := cmpOr(s.Region.Locale, "zh_CN")
-	acceptLang := "zh-CN,zh;q=0.9"
-	if !strings.HasPrefix(strings.ToLower(locale), "zh") {
-		acceptLang = "en-US,en;q=0.9"
-	}
+	locale, acceptLang := regionLocaleHeaders(s.Region)
 	req.Header.Set("Content-Type", "application/x-protobuf")
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Accept-Language", acceptLang)
 	req.Header.Set("locale", locale)
+	req.Header.Set("x-lgw-locale", locale)
 	req.Header.Set("Origin", s.Region.WebOrigin)
 	req.Header.Set("Referer", s.Region.WebOrigin+"/")
 	req.Header.Set("User-Agent", userAgent)
@@ -254,13 +251,10 @@ func (s *Session) Dial(ctx context.Context) (*websocket.Conn, error) {
 	}
 	config.Dialer = &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	config.Header.Set("User-Agent", userAgent)
-	locale := cmpOr(s.Region.Locale, "zh_CN")
+	locale, acceptLang := regionLocaleHeaders(s.Region)
 	config.Header.Set("locale", locale)
-	if strings.HasPrefix(strings.ToLower(locale), "zh") {
-		config.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
-	} else {
-		config.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	}
+	config.Header.Set("x-lgw-locale", locale)
+	config.Header.Set("Accept-Language", acceptLang)
 	return config.DialContext(dialCtx)
 }
 

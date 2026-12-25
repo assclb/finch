@@ -88,6 +88,7 @@ func (c *Client) ChatByID(ctx context.Context, id string) (Chat, error) {
 		SelfID: c.user.ID, PeerID: conversationPeerID(v, c.user.ID), Type: int(v.Type),
 		Members: int(v.Members), Users: int(v.Users),
 		Unread: int(v.Unread), Position: v.Position,
+		HasMessages: v.Latest != "" || v.Position > 0 || v.Unread > 0,
 		Thread: v.Type == 3 || v.Mode == 2 || v.Mode == 3,
 		Muted: muted, MutedKnown: mutedKnown,
 		External: conversationCrossTenant(v),

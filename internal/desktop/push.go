@@ -42,7 +42,7 @@ func (a *App) applyPush(rows []im.Message) error {
 			}
 			continue
 		}
-		if m.Position != 0 {
+		if m.Position > 0 || (m.Position == 0 && !isTopicOnlyMessage(m) && t.chat.Position == 0 && t.covered < 0) {
 			if positions[t] == nil {
 				positions[t] = &batchPositions{}
 			}
@@ -107,6 +107,9 @@ func (a *App) publishPush(rows []im.Message, removed map[messageRef]bool) {
 				a.handleThreadPush(m, removed)
 			}
 			continue
+		}
+		if !isTopicOnlyMessage(m) {
+			t.chat.HasMessages = true
 		}
 		if m.Position > int64(t.chat.Position) {
 			t.chat.Position = int32(m.Position)

@@ -231,6 +231,14 @@ func readJSON(res *http.Response, out any) error {
 	return nil
 }
 
+func regionLocaleHeaders(region Region) (locale, acceptLang string) {
+	locale = cmpOr(region.Locale, "zh_CN")
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return locale, "zh-CN,zh;q=0.9"
+	}
+	return locale, "en-US,en;q=0.9"
+}
+
 // ticket is both the login probe and the WebSocket credential.
 func ticket(ctx context.Context, client *http.Client, region Region, deviceID string) (string, error) {
 	u := region.ticketURL() + "?local_device_id=" + url.QueryEscape(deviceID)
@@ -238,7 +246,11 @@ func ticket(ctx context.Context, client *http.Client, region Region, deviceID st
 	if err != nil {
 		return "", err
 	}
+	locale, acceptLang := regionLocaleHeaders(region)
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Language", acceptLang)
+	req.Header.Set("locale", locale)
+	req.Header.Set("x-lgw-locale", locale)
 	res, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("检查登录状态失败: %w", err)

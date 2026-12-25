@@ -46,6 +46,11 @@ func TestCardButtonsConfirmAndExecute(t *testing.T) {
 	if _, err := a.db.Save([]im.Message{card}); err != nil {
 		t.Fatal(err)
 	}
+	if tState := a.live.inbox["a"]; tState != nil {
+		stale := card
+		stale.Content = "You have a pending request (external)"
+		a.previewLast(tState, stale)
+	}
 	if err := a.reloadTimeline(false); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +68,9 @@ func TestCardButtonsConfirmAndExecute(t *testing.T) {
 	}
 	if !tt.HasText("审批已同意") || !tt.HasText("已提交「同意申请」") {
 		t.Fatal("updated card content or notice not shown")
+	}
+	if got := a.live.inbox["a"].last.Content; got != "审批已同意" {
+		t.Fatalf("sidebar preview not updated after card action: got %q", got)
 	}
 }
 

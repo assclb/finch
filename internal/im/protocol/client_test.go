@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 
 	"finch/internal/im"
@@ -225,5 +226,74 @@ func TestRecallSelfOnly(t *testing.T) {
 	m.From = "11"
 	if err := c.Recall(t.Context(), m); err != nil || calls != 1 {
 		t.Fatal(calls, err)
+	}
+}
+
+func TestHistoryIncludesPositionZero(t *testing.T) {
+	var requested [][]int32
+	c := New(Account{ID: "11"}, func(ctx context.Context, raw []byte) ([]byte, error) {
+		var p pb.Packet
+		if err := proto.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Command != PullPositions {
+			t.Fatalf("unexpected command %d", p.Command)
+		}
+		var req pb.HistoryRequest
+		if err := proto.Unmarshal(p.Payload, &req); err != nil {
+			t.Fatal(err)
+		}
+		requested = append(requested, slices.Clone(req.Positions))
+		msgs := make(map[int32]*pb.Message, len(req.Positions))
+		for _, pos := range req.Positions {
+			msgs[pos] = &pb.Message{
+				Id: "m-" + req.Chat + "-" + string(rune('0'+pos%10)), Chat: req.Chat, Sender: "22",
+				Kind: 4, Position: pos, Created: int64(1000 + pos),
+				Body: pack(t, &pb.Text{Text: "hello"}),
+			}
+			if pos >= 10 {
+				msgs[pos].Id = "m-hi-" + req.Chat + "-" + string(rune('a'+pos%26))
+			}
+		}
+		p.Command = ackCommand
+		p.Payload = pack(t, &pb.History{Messages: msgs})
+		return pack(t, &p), nil
+	})
+
+	// 1. Truly empty chat (Position=0, HasMessages=false, Last="") makes zero RPCs.
+	emptyPage, err := c.History(t.Context(), Chat{ID: "empty", SelfID: "11", Position: 0}, "")
+	if err != nil || len(emptyPage.Messages) != 0 || len(requested) != 0 {
+		t.Fatalf("empty chat made RPC or failed: page=%+v err=%v req=%v", emptyPage, err, requested)
+	}
+
+	// 2. Brand-new chat with 1 message at position 0 (HasMessages=true) fetches [0].
+	p0, err := c.History(t.Context(), Chat{ID: "c0", SelfID: "11", Position: 0, HasMessages: true}, "")
+	if err != nil || len(p0.Messages) != 1 || p0.Messages[0].Position != 0 || p0.Next != "" {
+		t.Fatalf("pos=0 chat failed: page=%+v err=%v", p0, err)
+	}
+	if !slices.Equal(requested[0], []int32{0}) {
+		t.Fatalf("expected [0], got %v", requested[0])
+	}
+
+	// 3. Chat with 2 messages (pos 0 and 1) fetches [1, 0] and returns both in order.
+	p1, err := c.History(t.Context(), Chat{ID: "c1", SelfID: "11", Position: 1, HasMessages: true}, "")
+	if err != nil || len(p1.Messages) != 2 || p1.Messages[0].Position != 0 || p1.Messages[1].Position != 1 || p1.Next != "" {
+		t.Fatalf("pos=1 chat failed: page=%+v err=%v", p1, err)
+	}
+	if !slices.Equal(requested[1], []int32{1, 0}) {
+		t.Fatalf("expected [1 0], got %v", requested[1])
+	}
+
+	// 4. Chat with Position=50 paginates to Next="0", and token="0" fetches [0].
+	p50, err := c.History(t.Context(), Chat{ID: "c50", SelfID: "11", Position: 50, HasMessages: true}, "")
+	if err != nil || p50.Next != "0" || len(requested[2]) != 50 || requested[2][0] != 50 || requested[2][49] != 1 {
+		t.Fatalf("pos=50 first page failed: next=%q err=%v reqLen=%d", p50.Next, err, len(requested[2]))
+	}
+	p50Last, err := c.History(t.Context(), Chat{ID: "c50", SelfID: "11", Position: 50, HasMessages: true}, "0")
+	if err != nil || len(p50Last.Messages) != 1 || p50Last.Messages[0].Position != 0 || p50Last.Next != "" {
+		t.Fatalf("token=0 page failed: page=%+v err=%v", p50Last, err)
+	}
+	if !slices.Equal(requested[3], []int32{0}) {
+		t.Fatalf("expected [0] for token=0, got %v", requested[3])
 	}
 }

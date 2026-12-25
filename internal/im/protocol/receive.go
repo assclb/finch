@@ -3,17 +3,22 @@ package protocol
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"finch/internal/im"
 	"finch/internal/im/protocol/pb"
 )
 
 const (
-	pullByID      = 8
-	batchForward  = 134
-	pushReference = 6000
-	pullPackets   = 12001
+	pullByID              = 8
+	batchForward          = 134
+	pushReference         = 6000
+	pullPackets           = 12001
+	localizePushTimeout   = 3 * time.Second
+	localizePushBatchSize = 20
 )
+
+var localizeStaleRetryDelay = 250 * time.Millisecond
 
 // Receive resolves direct pushes, grouped packet references and forwarded
 // batches. All IDs originate in the current stream. Reject incomplete replies.
@@ -86,7 +91,7 @@ func (c *Client) receivePacket(ctx context.Context, p *pb.Packet, changed func([
 		if err := c.call(ctx, pullPackets, &keys, &batch); err != nil {
 			return nil, err
 		}
-		var out []im.Message
+		var out, pushed []im.Message
 		for _, id := range keys.Ids {
 			packet := batch.Packets[id]
 			if packet == nil {
@@ -96,15 +101,120 @@ func (c *Client) receivePacket(ctx context.Context, p *pb.Packet, changed func([
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, rows...)
+			if packet.Command == batchForward {
+				out = append(out, rows...)
+			} else {
+				pushed = append(pushed, rows...)
+			}
+		}
+		if len(pushed) > 0 {
+			c.localizePushedMessages(ctx, pushed)
+			out = append(out, pushed...)
 		}
 		sortMessages(out)
 		return out, nil
 	case batchForward:
 		return c.forwarded(ctx, p.Payload)
 	default:
-		return decodeRows(p)
+		rows, err := decodeRows(p)
+		if err != nil {
+			return nil, err
+		}
+		c.localizePushedMessages(ctx, rows)
+		return rows, nil
 	}
+}
+
+func needsPushLocalization(m im.Message) bool {
+	if m.Removed || !validID(m.ID) {
+		return false
+	}
+	return m.Type == im.CardMessage || m.Type == im.SystemMessage
+}
+
+// localizePushedMessages re-fetches pushed card and system messages through
+// the locale-aware HTTP gateway (pullByID). Frontier WebSocket broadcasts do
+// not carry per-connection locale, so bot i18n cards can arrive in English even
+// for zh_CN sessions. Any failure falls back silently to the original push rows.
+func (c *Client) localizePushedMessages(ctx context.Context, rows []im.Message) {
+	if c.exchange == nil || c.user.ID == "" || len(rows) == 0 {
+		return
+	}
+	var ids []string
+	seen := make(map[string]bool)
+	for _, m := range rows {
+		if needsPushLocalization(m) && !seen[m.ID] {
+			seen[m.ID] = true
+			ids = append(ids, m.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, localizePushTimeout)
+	defer cancel()
+	stale := c.fetchAndApplyLocalized(reqCtx, rows, ids)
+	if len(stale) == 0 {
+		return
+	}
+	timer := time.NewTimer(localizeStaleRetryDelay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		c.fetchAndApplyLocalized(reqCtx, rows, stale)
+	case <-reqCtx.Done():
+	}
+}
+
+func (c *Client) fetchAndApplyLocalized(ctx context.Context, rows []im.Message, ids []string) []string {
+	var stale []string
+	staleSeen := make(map[string]bool)
+	for start := 0; start < len(ids); start += localizePushBatchSize {
+		end := min(start+localizePushBatchSize, len(ids))
+		var batch pb.MessageBatch
+		if err := c.call(ctx, pullByID, &pb.MessageKeys{Ids: ids[start:end]}, &batch); err != nil {
+			continue
+		}
+		for i := range rows {
+			orig := rows[i]
+			if !needsPushLocalization(orig) {
+				continue
+			}
+			v := batch.Messages[orig.ID]
+			if v == nil || v.GetId() != orig.ID {
+				continue
+			}
+			localized, err := message(v, Chat{SelfID: c.user.ID})
+			if err != nil {
+				continue
+			}
+			if orig.Updated > 0 && localized.Updated > 0 && localized.Updated < orig.Updated {
+				if !staleSeen[orig.ID] {
+					staleSeen[orig.ID] = true
+					stale = append(stale, orig.ID)
+				}
+				continue
+			}
+			if localized.Updated < orig.Updated {
+				localized.Updated = orig.Updated
+			}
+			localized.Mentioned = localized.Mentioned || orig.Mentioned
+			if localized.Position == 0 {
+				localized.Position = orig.Position
+			}
+			if localized.ChatID == "" {
+				localized.ChatID = orig.ChatID
+			}
+			if localized.ChatType == 0 {
+				localized.ChatType = orig.ChatType
+			}
+			if localized.ChatName == "" {
+				localized.ChatName = orig.ChatName
+			}
+			rows[i] = localized
+		}
+	}
+	return stale
 }
 
 func (c *Client) forwarded(ctx context.Context, payload []byte) ([]im.Message, error) {
@@ -137,10 +247,15 @@ func (c *Client) forwarded(ctx context.Context, payload []byte) ([]im.Message, e
 		out = append(out, row)
 		return nil
 	}
+	hasLast := false
 	if last != "" && (len(seen) == 0 || seen[last]) {
 		if err := appendMessage(batch.Last); err != nil {
 			return nil, err
 		}
+		hasLast = true
+	}
+	if hasLast && needsPushLocalization(out[0]) {
+		c.localizePushedMessages(ctx, out[:1])
 	}
 	if len(keys.Ids) > 0 {
 		var result pb.MessageBatch

@@ -187,6 +187,7 @@ func (d *textDelivery) lookup(ctx context.Context, api Service, chat protocol.Ch
 				return fresh.Last, nil
 			}
 			chat.Position = max(chat.Position, fresh.Position)
+			chat.HasMessages = chat.HasMessages || fresh.HasMessages
 			break
 		}
 	}

@@ -36,6 +36,9 @@ func History(now time.Time) ([]im.Message, error) {
 		}
 		page := &pb.History{Messages: make(map[int32]*pb.Message)}
 		for _, pos := range req.Positions {
+			if pos < 1 {
+				continue
+			}
 			i := int(pos) - 1
 			day, step := i/len(updates), i%len(updates)
 			at := now.AddDate(0, 0, day-len(projects)).Add(time.Duration(step) * 7 * time.Minute)

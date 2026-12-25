@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"finch/internal/im"
@@ -284,11 +285,24 @@ func (a *App) fetch(token string) {
 			}
 			first := !t.loaded
 			covered := chat.Position
-			if first && token == "" && chat.Position > 0 {
-				covered, err = historyCoverage(id, page.Messages, max(0, chat.Position-50), chat.Position)
-				if err != nil {
-					a.problem = "消息位置冲突，请刷新会话"
-					return
+			if first && token == "" {
+				switch {
+				case chat.Position > 0:
+					from := max(int32(0), chat.Position-50)
+					if chat.Position < 50 && slices.ContainsFunc(page.Messages, func(m im.Message) bool { return m.Position == 0 }) {
+						from = -1
+					}
+					covered, err = historyCoverage(id, page.Messages, from, chat.Position)
+					if err != nil {
+						a.problem = "消息位置冲突，请刷新会话"
+						return
+					}
+				case chat.HasMessages:
+					covered, err = historyCoverage(id, page.Messages, -1, 0)
+					if err != nil {
+						a.problem = "消息位置冲突，请刷新会话"
+						return
+					}
 				}
 			}
 			if err = a.syncPage(t, page, token); err != nil {
@@ -320,6 +334,9 @@ func (a *App) syncPage(t *thread, page protocol.HistoryPage, token string) error
 		t.next = page.Next
 	}
 	t.loaded = true
+	if len(page.Messages) > 0 {
+		t.chat.HasMessages = true
+	}
 	a.problem = ""
 	if token == "" && len(page.Messages) > 0 {
 		latest, e := a.db.Page(storage.Timeline{ChatID: t.chat.ID, ExcludeTopicOnly: true}, nil, 1)
