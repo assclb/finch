@@ -156,7 +156,7 @@ func (a *App) sendMixedImagePost(chatID string, t *thread, p *contact, draft pro
 	t.warning = ""
 	chat := t.chat
 	draft.Key = rand.Text()
-	draft.Markdown = wasMarkdown
+	draft.Markdown = draft.Markdown || wasMarkdown
 
 	l.job(func() func() {
 		defer task.stop()

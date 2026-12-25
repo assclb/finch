@@ -103,6 +103,7 @@ func (a *App) loadRemoteTopicAt(end int) {
 		return
 	}
 	chat := l.inbox[root.ChatID].chat
+	key := t.key
 	initial := end < 0
 	reqEnd := end
 	if initial {
@@ -121,7 +122,7 @@ func (a *App) loadRemoteTopicAt(end int) {
 			replies, err = source.TopicReplies(ctx, chat, root)
 		}
 		return func() {
-			if &a.pane.topic != t || a.active != root.ChatID {
+			if &a.pane.topic != t || a.pane.name != "话题" || a.pane.topic.key != key || a.active != root.ChatID {
 				return
 			}
 			t.loading = false
@@ -133,6 +134,11 @@ func (a *App) loadRemoteTopicAt(end int) {
 				}
 			}
 			t.remoteFailed = err != nil
+			if err != nil {
+				t.remoteRetryEnd = end
+			} else {
+				t.remoteRetryEnd = -1
+			}
 			if initial {
 				t.fetched = err == nil
 			}

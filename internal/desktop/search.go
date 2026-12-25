@@ -31,7 +31,7 @@ func (a *App) searchPanel(c *ui.Context, submitted bool) {
 	if term != q.term || rev != q.rev {
 		remote := q.remote
 		if term != q.term {
-			remote = remoteSearchState{gen: remote.gen}
+			remote = remoteSearchState{gen: remote.gen + 1}
 		}
 		*q = globalSearch{term: term, tab: q.tab, rev: rev, filters: q.filters, showFilters: q.showFilters, remote: remote}
 	}

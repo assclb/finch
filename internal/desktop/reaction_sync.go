@@ -108,7 +108,9 @@ func (a *App) syncReactions() {
 				if err == nil {
 					groups, found := rows[id]
 					w.rows[id] = groups
-					l.inbox[chat.ID].updateSummary(id, groups)
+					if cur := l.inbox[chat.ID]; cur != nil {
+					cur.updateSummary(id, groups)
+				}
 					key := messageRef{chat.ID, id}
 					// A delayed push can settle an uncertain response. Never
 					// dismiss a different action or infer removal from a missing row.
@@ -168,7 +170,7 @@ func (a *App) reactConnected(m im.Message, kind string) {
 			}
 			delete(l.updates, key)
 			if a.active != m.ChatID {
-				if t := l.inbox[m.ChatID]; t.summary.id == m.ID {
+				if t := l.inbox[m.ChatID]; t != nil && t.summary.id == m.ID {
 					t.summary = reactionSummary{}
 				}
 				return
@@ -198,7 +200,9 @@ func (a *App) reactConnected(m im.Message, kind string) {
 				}
 			}
 			w.rows[m.ID] = groups
-			l.inbox[chat.ID].updateSummary(m.ID, groups)
+			if cur := l.inbox[chat.ID]; cur != nil {
+				cur.updateSummary(m.ID, groups)
+			}
 			w.invalidate(m.ID)
 		}
 	})

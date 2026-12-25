@@ -73,7 +73,7 @@ func (a *App) collectReadIDs(key string, t *thread, p *contact, unread int) []st
 	if key == a.active && len(a.chat.messages) > 0 {
 		msgs = a.chat.messages
 	} else if a.db != nil {
-		if page, err := a.db.Page(storage.Timeline{ChatID: key}, nil, 50); err == nil {
+		if page, err := a.db.Page(storage.Timeline{ChatID: key, ExcludeTopicOnly: true}, nil, 50); err == nil {
 			msgs = page.Messages
 		}
 	}

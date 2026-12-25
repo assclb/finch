@@ -1,7 +1,10 @@
 package protocol
 
 import (
+	"cmp"
 	"context"
+	"slices"
+
 	"finch/internal/im"
 	"finch/internal/im/protocol/pb"
 )
@@ -34,7 +37,7 @@ func (c *Client) TopicRepliesBefore(ctx context.Context, chat Chat, root im.Mess
 	if end < 0 {
 		return nil, -1, nil
 	}
-	req := &pb.TopicRequest{Chat: chat.ID, Thread: root.ThreadID, OnlyVisible: true, ChannelType: 1}
+	req := &pb.TopicRequest{Chat: chat.ID, Thread: root.ThreadID, ChannelType: 1}
 	start := max(0, end-49)
 	for pos := end; pos >= start; pos-- {
 		req.Positions = append(req.Positions, int32(pos))
@@ -46,7 +49,11 @@ func (c *Client) TopicRepliesBefore(ctx context.Context, chat Chat, root im.Mess
 	if page.Chat != "" && page.Chat != chat.ID || page.Thread != "" && page.Thread != root.ThreadID {
 		return nil, -1, ErrPacket
 	}
-	rows := make([]im.Message, 0, len(page.Messages))
+	type orderedReply struct {
+		pos int32
+		msg im.Message
+	}
+	ordered := make([]orderedReply, 0, len(page.Messages))
 	for pos, v := range page.Messages {
 		if v == nil || int(pos) < start || int(pos) > end {
 			return nil, -1, ErrPacket
@@ -67,7 +74,14 @@ func (c *Client) TopicRepliesBefore(ctx context.Context, chat Chat, root im.Mess
 		if err != nil {
 			return nil, -1, err
 		}
-		rows = append(rows, m)
+		ordered = append(ordered, orderedReply{pos: pos, msg: m})
+	}
+	slices.SortFunc(ordered, func(a, b orderedReply) int {
+		return cmp.Or(cmp.Compare(a.pos, b.pos), cmp.Compare(a.msg.Created, b.msg.Created), cmp.Compare(a.msg.ID, b.msg.ID))
+	})
+	rows := make([]im.Message, len(ordered))
+	for i, item := range ordered {
+		rows[i] = item.msg
 	}
 	nextEnd := start - 1
 	if len(rows) == 0 {
@@ -82,6 +96,12 @@ func threadReply(v *pb.Message, chat Chat) (im.Message, error) {
 	m, err := message(v, chat)
 	if err != nil || !m.IsTopicReply() {
 		return im.Message{}, ErrPacket
+	}
+	// Preserve main-chat position and visibility for replies explicitly synced
+	// to the group chat (thread_message_type == 2 with a non-negative position).
+	if v.ThreadMessageType == 2 && v.Position >= 0 {
+		m.ThreadOnly = false
+		return m, nil
 	}
 	m.Position, m.ThreadOnly = 0, true
 	return m, nil

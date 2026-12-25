@@ -49,7 +49,7 @@ func TestThreadRootAndVisibleReplies(t *testing.T) {
 	c := New(Account{ID: "u"}, func(ctx context.Context, raw []byte) ([]byte, error) {
 		var p pb.Packet
 		var r pb.TopicRequest
-		if proto.Unmarshal(raw, &p) != nil || p.Command != PullTopic || proto.Unmarshal(p.Payload, &r) != nil || !r.OnlyVisible || r.Thread != "root" || r.Chat != "group" || len(r.Positions) != 50 {
+		if proto.Unmarshal(raw, &p) != nil || p.Command != PullTopic || proto.Unmarshal(p.Payload, &r) != nil || r.OnlyVisible || r.Thread != "root" || r.Chat != "group" || len(r.Positions) != 50 {
 			t.Fatal("wrong thread request")
 		}
 		p.Command = ackCommand
@@ -152,5 +152,65 @@ func TestQuoteAndThreadWithSameRoot(t *testing.T) {
 	v.Position = -3
 	if m, err := message(v, chat); err != nil || !m.IsTopicReply() || !m.ThreadOnly {
 		t.Fatal(m, err)
+	}
+}
+
+func TestQuotedMessagePromotedToTopicRoot(t *testing.T) {
+	chat := Chat{ID: "g", Type: im.Group, SelfID: "u"}
+	// Message q quoted earlier message r in main chat, then became its own topic root (thread=q, threadMsgType=1).
+	qRaw := &pb.Message{Id: "q", Chat: "g", Kind: 2, Root: "r", Parent: "r", Thread: "q", Position: 800, ThreadMessageType: 1}
+	q, err := message(qRaw, chat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Scope != "topic" || q.Anchor != "q" || q.ThreadID != "q" || q.IsTopicReply() {
+		t.Fatalf("quote promoted to topic root misclassified: %+v", q)
+	}
+	// TopicReplies must accept q as a valid root and pull its replies with OnlyVisible=false.
+	reply := &pb.Message{Id: "rep-1", Chat: "g", Kind: 4, Root: "q", Parent: "q", Thread: "q", Position: -3, ThreadMessageType: 2}
+	c := New(Account{ID: "u"}, func(ctx context.Context, raw []byte) ([]byte, error) {
+		var p pb.Packet
+		var r pb.TopicRequest
+		if proto.Unmarshal(raw, &p) != nil || p.Command != PullTopic || proto.Unmarshal(p.Payload, &r) != nil || r.OnlyVisible || r.Thread != "q" {
+			t.Fatalf("unexpected pull topic request: %+v", r)
+		}
+		p.Command = ackCommand
+		p.Payload = pack(t, &pb.TopicResponse{Thread: "q", Chat: "g", Messages: map[int32]*pb.Message{0: reply}})
+		return pack(t, &p), nil
+	})
+	rows, err := c.TopicReplies(t.Context(), chat, q)
+	if err != nil || len(rows) != 1 || rows[0].ID != "rep-1" || rows[0].Root != "q" || !rows[0].IsTopicReply() {
+		t.Fatalf("TopicReplies on quoted topic root failed: rows=%+v err=%v", rows, err)
+	}
+	// Sync-to-chat topic reply (position > 0, threadMessageType=2) is still recognized as a topic reply.
+	syncedRaw := &pb.Message{Id: "rep-sync", Chat: "g", Kind: 4, Root: "q", Parent: "q", Thread: "q", Position: 801, ThreadMessageType: 2}
+	synced, err := message(syncedRaw, chat)
+	if err != nil || synced.Scope != "topic" || !synced.IsTopicReply() || synced.ThreadOnly {
+		t.Fatalf("synced topic reply misclassified: %+v err=%v", synced, err)
+	}
+
+	// TopicReplies must preserve SyncToChat position/visibility AND sort same-second replies by topic pos.
+	orderedClient := New(Account{ID: "u"}, func(ctx context.Context, raw []byte) ([]byte, error) {
+		var p pb.Packet
+		if err := proto.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		p.Command = ackCommand
+		p.Payload = pack(t, &pb.TopicResponse{Thread: "q", Chat: "g", Messages: map[int32]*pb.Message{
+			2: {Id: "rep-2", Chat: "g", Kind: 4, Root: "q", Parent: "q", Thread: "q", Position: 801, Created: 1000, ThreadMessageType: 2},
+			0: {Id: "rep-0", Chat: "g", Kind: 4, Root: "q", Parent: "q", Thread: "q", Position: -3, Created: 1000, ThreadMessageType: 2},
+			1: {Id: "rep-1", Chat: "g", Kind: 4, Root: "q", Parent: "q", Thread: "q", Position: -3, Created: 1000, ThreadMessageType: 2},
+		}})
+		return pack(t, &p), nil
+	})
+	ordered, err := orderedClient.TopicReplies(t.Context(), chat, q)
+	if err != nil || len(ordered) != 3 {
+		t.Fatalf("ordered topic replies failed: len=%d err=%v", len(ordered), err)
+	}
+	if ordered[0].ID != "rep-0" || ordered[1].ID != "rep-1" || ordered[2].ID != "rep-2" {
+		t.Fatalf("same-second topic replies out of order: %v %v %v", ordered[0].ID, ordered[1].ID, ordered[2].ID)
+	}
+	if !ordered[0].ThreadOnly || ordered[2].ThreadOnly || ordered[2].Position != 801 {
+		t.Fatalf("SyncToChat position/visibility corrupted: rep0=%+v rep2=%+v", ordered[0], ordered[2])
 	}
 }

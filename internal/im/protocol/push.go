@@ -50,7 +50,7 @@ func (c *Client) ReadPushUpdates(ctx context.Context, ws *websocket.Conn, delive
 	}
 	stop := context.AfterFunc(ctx, abortConn)
 	defer stop()
-	defer ws.Close()
+	defer abortConn()
 	done := make(chan struct{})
 	var writeMu sync.Mutex
 	writeErr := make(chan error, 1)

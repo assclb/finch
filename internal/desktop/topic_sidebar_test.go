@@ -131,3 +131,44 @@ func TestLongGroupTopic(t *testing.T) {
 		t.Fatal("wrong discussion")
 	}
 }
+
+func TestQuotedMessageTopicRootRendersOwnCardNotHijacked(t *testing.T) {
+	a, tt := screen(t)
+	chatID := a.active
+	orig := im.Message{ID: "orig-plain", ChatID: chatID, ChatType: im.Group, Direction: "in", SenderName: "陆扬", Type: 4, Created: 999999000, Position: 500, Scope: "chat", ThreadID: "orig-plain", Content: "请看看这个工单"}
+	qRoot := im.Message{ID: "quoted-root", ChatID: chatID, ChatType: im.Group, Direction: "in", SenderName: "林小满", Type: 4, Created: 999999010, Position: 501, Root: "orig-plain", Parent: "orig-plain", Scope: "topic", Anchor: "quoted-root", ThreadID: "quoted-root", ThreadReplies: 2, Content: "这个日志上哪看"}
+	rep1 := im.Message{ID: "q-rep-1", ChatID: chatID, ChatType: im.Group, Direction: "out", SenderName: "我", Type: 4, Created: 999999020, Root: "quoted-root", Parent: "quoted-root", Scope: "topic", Anchor: "quoted-root", ThreadID: "quoted-root", ThreadOnly: true, Content: "在后台看"}
+	rep2 := im.Message{ID: "q-rep-2", ChatID: chatID, ChatType: im.Group, Direction: "out", SenderName: "我", Type: 4, Created: 999999030, Root: "quoted-root", Parent: "quoted-root", Scope: "topic", Anchor: "quoted-root", ThreadID: "quoted-root", ThreadOnly: true, Content: "发你截图"}
+	if _, err := a.db.Sync([]im.Message{orig, qRoot, rep1, rep2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.open(chatID); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetSize(1280, 810)
+	tt.Frame()
+
+	// orig must stay a normal message (NOT folded into a fake topic with qRoot).
+	if a.topicRoot(orig) || a.chat.replyCounts["orig-plain"] != 0 {
+		t.Fatalf("quoted plain message was hijacked as topic root: counts=%+v", a.chat.replyCounts)
+	}
+	// qRoot must remain in the main timeline as its OWN topic root with 2 replies.
+	if !a.topicRoot(qRoot) || a.chat.replyCounts["quoted-root"] != 2 {
+		t.Fatalf("quote-promoted topic root missing own card: isRoot=%v counts=%+v", a.topicRoot(qRoot), a.chat.replyCounts)
+	}
+	if !slices.ContainsFunc(a.chat.rows, func(m im.Message) bool { return m.ID == "quoted-root" }) {
+		t.Fatal("quote-promoted topic root disappeared from main timeline")
+	}
+	a.openTopic(qRoot)
+	tt.Frame()
+	if a.pane.topic.key.ID != "quoted-root" || len(a.pane.topic.page.Messages) != 2 {
+		t.Fatalf("opening quote-promoted topic failed: key=%+v replies=%d", a.pane.topic.key, len(a.pane.topic.page.Messages))
+	}
+
+	// Reopening the same topic while its draft is empty must not detach/delete the draft.
+	a.openTopic(qRoot)
+	tt.Frame()
+	if d := a.people[chatID].topicDrafts["quoted-root"]; d == nil || d != a.pane.topic.draft {
+		t.Fatalf("reopening same topic detached draft: map=%v panel=%v", d, a.pane.topic.draft)
+	}
+}

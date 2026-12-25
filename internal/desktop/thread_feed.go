@@ -68,15 +68,15 @@ func (a *App) threadFeedMenu(id string) func(*ui.Menu) {
 		if p := a.people[id]; p != nil && p.unread > 0 && menu.Item("标为已读").Chosen() {
 			p.setUnread(0)
 			if tf := a.threadFeedOf(id); tf != nil {
-				a.markThreadFeedRead(id, tf)
+				a.markThreadFeedRead(id, tf, true)
 			}
 		}
 	}
 }
 
-func (a *App) markThreadFeedRead(feedID string, tf *protocol.ThreadFeed) {
+func (a *App) markThreadFeedRead(feedID string, tf *protocol.ThreadFeed, manual bool) {
 	l := a.live
-	if l == nil || tf == nil || !a.shouldAutoRead(tf.ParentChatID) {
+	if l == nil || tf == nil || (!manual && !a.shouldAutoRead(tf.ParentChatID)) {
 		return
 	}
 	if l.actions == nil || !l.canSend(tf.ParentChatID) {
@@ -86,7 +86,11 @@ func (a *App) markThreadFeedRead(feedID string, tf *protocol.ThreadFeed) {
 	if t == nil || t.last.ID == "" || t.last.Direction != "in" || t.last.Removed {
 		return
 	}
-	parentChat := l.inbox[tf.ParentChatID].chat
+	parentThread := l.inbox[tf.ParentChatID]
+	if parentThread == nil {
+		return
+	}
+	parentChat := parentThread.chat
 	lastID := t.last.ID
 	l.job(func() func() {
 		ctx, cancel := context.WithTimeout(l.ctx, 8*time.Second)
@@ -102,36 +106,49 @@ func (a *App) openThreadFeed(id string) {
 	if l == nil || tf == nil {
 		return
 	}
+	wasUnread := false
 	if p := a.people[id]; p != nil && p.unread > 0 {
+		wasUnread = true
 		p.setUnread(0)
-		a.markThreadFeedRead(id, tf)
 	}
 	parentID := tf.ParentChatID
+	bootstrapping := false
 	if l.inbox[parentID] == nil {
 		// Parent group is not yet in the loaded feed window; bootstrap an entry
 		// and fetch its metadata in the background so opening the topic never blocks.
 		parentName := cmp.Or(tf.ParentName, "群聊")
 		parentChat := protocol.Chat{
-			ID:     parentID,
-			Name:   parentName,
-			SelfID: l.account.ID,
-			Type:   im.Group,
+			ID:      parentID,
+			Name:    parentName,
+			SelfID:  l.account.ID,
+			Type:    im.Group,
 			Members: 2,
 		}
 		l.inbox[parentID] = &thread{chat: parentChat}
 		a.people[parentID] = &contact{name: parentName, members: 2}
 		a.restorePending(parentID)
 		if fetcher, ok := l.api.(threadChatFetcher); ok {
+			bootstrapping = true
 			l.job(func() func() {
 				ctx, cancel := context.WithTimeout(l.ctx, 8*time.Second)
 				defer cancel()
 				ch, err := fetcher.ChatByID(ctx, parentID)
 				return func() {
 					if err != nil || ch.ID != parentID {
+						if a.active == parentID {
+							a.fetch("")
+						}
 						return
 					}
 					if cur := l.inbox[parentID]; cur != nil {
+						if cur.chat.Position > ch.Position {
+							ch.Position = cur.chat.Position
+						}
+						ch.HasMessages = ch.HasMessages || cur.chat.HasMessages || ch.Position > 0
 						cur.chat = ch
+						if a.active == parentID && !cur.loaded {
+							a.fetch("")
+						}
 					}
 					if cp := a.people[parentID]; cp != nil {
 						if ch.Name != "" {
@@ -145,13 +162,18 @@ func (a *App) openThreadFeed(id string) {
 			})
 		}
 	}
+	if wasUnread {
+		a.markThreadFeedRead(id, tf, false)
+	}
 
 	if a.active != parentID {
 		if err := a.open(parentID); err != nil {
 			a.problem = "打开话题所在群聊失败，请重试"
 			return
 		}
-		a.fetch("")
+		if !bootstrapping {
+			a.fetch("")
+		}
 	}
 
 	key := messageRef{Chat: parentID, ID: tf.RootMessageID}
@@ -162,11 +184,11 @@ func (a *App) openThreadFeed(id string) {
 	d := p.topicDrafts[tf.RootMessageID]
 	if d == nil {
 		d = &topicDraft{Parent: tf.RootMessageID}
-		p.topicDrafts[tf.RootMessageID] = d
 	}
 
 	a.selectPanel("话题")
-	a.pane.topic = topicPanel{key: key, draft: d, feed: ui.ListState{FollowEnd: true}}
+	p.topicDrafts[tf.RootMessageID] = d
+	a.pane.topic = topicPanel{key: key, draft: d, remoteNextEnd: -1, remoteRetryEnd: -1, feed: ui.ListState{FollowEnd: true}}
 	a.loadTopic()
 
 	// If the topic's root message is older than locally cached history, bootstrap
@@ -237,7 +259,13 @@ func (a *App) openThreadFeed(id string) {
 					if lastPos > fetched.ThreadEnd {
 						fetched.ThreadEnd = lastPos
 					}
-					_, _ = a.db.Sync([]im.Message{fetched})
+					if a.active != parentID && !slices.Contains(l.recent, parentID) {
+						return
+					}
+					if !slices.Contains(l.recent, parentID) {
+						_ = a.retainChat(parentID)
+					}
+					_, _ = a.syncHistory([]im.Message{fetched})
 					if a.pane.name == "话题" && a.pane.topic.key == key {
 						a.loadTopic()
 						if a.pane.topic.root.ID == rootID && !a.pane.topic.loading && !a.pane.topic.fetched {

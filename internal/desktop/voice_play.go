@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -92,9 +93,11 @@ func (a *App) toggleVoicePlay(m im.Message) {
 
 	budget := min(int64(autoImageLimit), maxSessionBytes-a.media.used)
 	if budget <= 0 {
+		cancel()
 		a.voice.mu.Lock()
 		if a.voice.gen == gen {
 			a.voice.loading = false
+			a.voice.cancel = nil
 			a.voice.errMsg = "本地附件缓存已满，请先清理缓存"
 		}
 		a.voice.mu.Unlock()
@@ -106,7 +109,8 @@ func (a *App) toggleVoicePlay(m im.Message) {
 		f, err := a.media.spool.fetch(source, m, task, budget)
 		task.stop()
 		return func() {
-			if ctx.Err() != nil || (a.live != nil && a.live.recalled[k]) {
+			defer cancel()
+			if ctx.Err() != nil || (a.live != nil && (a.live.recalled[k] || (a.active != k.Chat && !slices.Contains(a.live.recent, k.Chat)))) {
 				if f != nil {
 					f.discard()
 				}
@@ -122,9 +126,13 @@ func (a *App) toggleVoicePlay(m im.Message) {
 				return
 			}
 			if err != nil || f == nil {
+				if f != nil {
+					f.discard()
+				}
 				a.voice.mu.Lock()
 				if a.voice.gen == gen && a.voice.key == k {
 					a.voice.loading = false
+					a.voice.cancel = nil
 					a.voice.errMsg = "语音下载失败"
 				}
 				a.voice.mu.Unlock()

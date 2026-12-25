@@ -268,10 +268,16 @@ func ticket(ctx context.Context, client *http.Client, region Region, deviceID st
 	}
 	if body.Ticket == "" {
 		reason := strings.TrimSpace(body.Message)
+		lower := strings.ToLower(reason)
 		if reason == "" {
-			reason = "服务端未返回 ticket"
+			return "", errors.New("服务端暂未返回 ticket")
 		}
-		return "", fmt.Errorf("%w: %s", ErrExpired, reason)
+		if strings.Contains(lower, "login") || strings.Contains(lower, "auth") ||
+			strings.Contains(lower, "session") || strings.Contains(lower, "expir") ||
+			strings.Contains(lower, "invalid") || strings.Contains(lower, "token") {
+			return "", fmt.Errorf("%w: %s", ErrExpired, reason)
+		}
+		return "", errors.New(reason)
 	}
 	return body.Ticket, nil
 }

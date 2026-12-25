@@ -215,15 +215,24 @@ func (a *App) saveLiveEdit(p *contact, e *messageEdit, m im.Message, draft proto
 			if updated.Updated <= m.Updated {
 				updated.Updated = max(time.Now().Unix(), m.Updated+1, m.Created+1)
 			}
-			if _, err := a.db.Sync([]im.Message{updated}); err != nil {
+			if l.recalled[ref(updated)] {
+				if p.edit == e {
+					p.edit = nil
+				}
+				return
+			}
+			n, err := a.db.Sync([]im.Message{updated})
+			if err != nil {
 				e.problem = "已提交到飞书，本地刷新失败"
 				return
 			}
-			if cur := l.inbox[chatID]; cur != nil && cur.last.ID == updated.ID {
-				a.previewLast(cur, updated)
-			}
-			if p.reply.ID == updated.ID {
-				p.reply = updated
+			if n > 0 {
+				if cur := l.inbox[chatID]; cur != nil && cur.last.ID == updated.ID {
+					a.previewLast(cur, updated)
+				}
+				if p.reply.ID == updated.ID {
+					p.reply = updated
+				}
 			}
 			if p.edit == e {
 				p.edit = nil

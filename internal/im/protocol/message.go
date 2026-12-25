@@ -72,7 +72,7 @@ func message(v *pb.Message, chat Chat) (im.Message, error) {
 	if v.Position == -3 && m.ChatType != im.Direct && m.Root != "" && m.Root != "0" && m.Root != m.ID && m.ThreadID != "" && m.ThreadID != "0" {
 		m.Position, m.ThreadOnly = 0, true
 	}
-	m.Scope, m.Anchor = m.ResolveScope(v.Thread, chat.Thread || v.ThreadMessageType == 1)
+	m.Scope, m.Anchor = m.ResolveScope(v.Thread, chat.Thread || v.ThreadMessageType == 1 || v.ThreadMessageType == 2)
 	return m, m.Validate()
 }
 

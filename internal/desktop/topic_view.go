@@ -40,20 +40,26 @@ func (a *App) topicView(c *ui.Context, width float32) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		label := "话题回复"
 		if a.live != nil {
-			label = "已加载的回复"
-			if n := t.root.ThreadReplies; n > a.chat.replyCounts[t.key.ID] {
-				label = "共 " + number(n) + " 条回复 · 仅显示本机已加载的内容"
+			loaded := max(a.chat.replyCounts[t.key.ID], len(t.page.Messages))
+			total := max(t.root.ThreadReplies, loaded)
+			if total > 0 {
+				label = "共 " + number(total) + " 条回复"
+				if t.root.ThreadReplies > loaded && t.remoteNextEnd >= 0 {
+					label += " · 仅显示已加载"
+				}
+			} else {
+				label = "话题回复"
 			}
 		}
 		if t.loading {
 			label = "正在加载话题…"
 		} else if t.remoteFailed {
 			label = "话题加载失败"
-			if action(c, "重试") {
-				a.loadRemoteTopic()
-			}
 		}
 		ui.Text(c, label).MinWidth(0).MaxLines(1).FontSize(13).FontWeight(550).TextColor(pal.muted)
+		if !t.loading && t.remoteFailed && action(c, "重试") {
+			a.loadRemoteTopicAt(t.remoteRetryEnd)
+		}
 		ui.Spacer(c)
 		if t.fetched && !t.remoteFailed && !t.loading && tool(c, "刷新话题", "arrow.clockwise", false) {
 			a.loadRemoteTopic()
@@ -62,7 +68,7 @@ func (a *App) topicView(c *ui.Context, width float32) {
 			t.cursors = append(t.cursors, t.page.Older)
 			t.feed = ui.ListState{}
 			a.loadTopic()
-		} else if a.live != nil && !t.loading && t.remoteNextEnd >= 0 && action(c, "加载更早回复") {
+		} else if a.live != nil && !t.loading && !t.remoteFailed && t.remoteNextEnd >= 0 && action(c, "加载更早回复") {
 			a.loadOlderRemoteTopic()
 		} else if len(t.cursors) > 0 && action(c, "较新回复") {
 			t.cursors = t.cursors[:len(t.cursors)-1]
@@ -267,8 +273,10 @@ func (a *App) topicComposer(c *ui.Context) {
 			if d.sending {
 				hint = "正在发送…"
 			}
+			showSyncToChat := false
 			if a.live != nil && !d.sending {
 				if tr := a.live.inbox[t.key.Chat]; tr != nil && !tr.chat.Thread && tr.chat.Type == im.Group {
+					showSyncToChat = true
 					sb := ui.ButtonBase(c.Key("topic-sync-chat")).Label("同时发送到群聊").Tooltip("勾选后回复会同时出现在群主聊天中").
 						Height(24).PaddingX(7).Radius(5).Gap(4).AlignItems(ui.Center).KeepFocus()
 					sCol := pal.muted
@@ -289,7 +297,9 @@ func (a *App) topicComposer(c *ui.Context) {
 					}
 				}
 			}
-			ui.Text(c, hint).MinWidth(0).MaxLines(1).FontSize(11.5).TextColor(pal.muted)
+			if !showSyncToChat {
+				ui.Text(c, hint).MinWidth(0).MaxLines(1).FontSize(11.5).TextColor(pal.muted)
+			}
 			ui.Spacer(c)
 			hasContent := strings.TrimSpace(d.Text) != "" || len(d.attachments) > 0
 			disabled := blocked != "" || d.sending || !hasContent
@@ -297,7 +307,7 @@ func (a *App) topicComposer(c *ui.Context) {
 			if disabled {
 				bg, fg = pal.disabled, pal.disabledText
 			}
-			b := ui.ButtonBase(c).Label("发送话题回复").Disabled(disabled).Radius(8).Height(30).PaddingX(13).Background(bg).KeepFocus()
+			b := ui.ButtonBase(c).Label("发送话题回复").Tooltip("发送话题回复（" + a.sendKeyHint() + "）").Disabled(disabled).Radius(8).Height(30).PaddingX(13).Background(bg).KeepFocus()
 			b.Children(func() { ui.Text(c, "回复").FontSize(13).FontWeight(550).TextColor(fg) })
 			a.bindComposerKeys(c, input, &d.Text, func() bool {
 				return blocked == "" && !d.sending && !d.mentionOpen && (strings.TrimSpace(d.Text) != "" || len(d.attachments) > 0)

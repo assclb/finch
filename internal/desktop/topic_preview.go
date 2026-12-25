@@ -11,7 +11,7 @@ func foldTopics(messages []im.Message, counts map[string]int, target string) ([]
 	rows := make([]im.Message, 0, len(messages))
 	groups := make(map[string][]im.Message, len(counts))
 	for _, m := range messages {
-		if !m.IsTopicReply() || m.ID == target || m.Removed || counts[m.Root] == 0 {
+		if !m.IsTopicReply() || m.ID == target || m.Removed || counts[m.Root] == 0 || (!m.ThreadOnly && m.Position > 0) {
 			rows = append(rows, m)
 			continue
 		}

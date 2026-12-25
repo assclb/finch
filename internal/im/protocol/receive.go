@@ -97,6 +97,9 @@ func (c *Client) receivePacket(ctx context.Context, p *pb.Packet, changed func([
 			if packet == nil {
 				return nil, ErrPacket
 			}
+			if packet.Command == 0 {
+				packet.Command = packetField11Cmd(packet.ProtoReflect().GetUnknown())
+			}
 			rows, err := decodeRows(packet)
 			if err != nil {
 				return nil, err
@@ -188,30 +191,34 @@ func (c *Client) fetchAndApplyLocalized(ctx context.Context, rows []im.Message, 
 			if err != nil {
 				continue
 			}
-			if orig.Updated > 0 && localized.Updated > 0 && localized.Updated < orig.Updated {
+			if orig.ChatID != "" && localized.ChatID != "" && localized.ChatID != orig.ChatID {
+				continue
+			}
+			if orig.Updated > 0 && localized.Updated < orig.Updated {
 				if !staleSeen[orig.ID] {
 					staleSeen[orig.ID] = true
 					stale = append(stale, orig.ID)
 				}
 				continue
 			}
-			if localized.Updated < orig.Updated {
-				localized.Updated = orig.Updated
+			// Merge localized presentation fields into orig while preserving
+			// push-delivered routing and thread metadata if pullByID omitted them.
+			merged := orig
+			merged.Content = localized.Content
+			merged.Fragments = localized.Fragments
+			merged.Buttons = localized.Buttons
+			merged.Card = localized.Card
+			if localized.Updated > merged.Updated {
+				merged.Updated = localized.Updated
 			}
-			localized.Mentioned = localized.Mentioned || orig.Mentioned
-			if localized.Position == 0 {
-				localized.Position = orig.Position
+			if localized.Removed {
+				merged = merged.AsRemoved()
 			}
-			if localized.ChatID == "" {
-				localized.ChatID = orig.ChatID
+			if merged.Position == 0 && localized.Position > 0 {
+				merged.Position = localized.Position
 			}
-			if localized.ChatType == 0 {
-				localized.ChatType = orig.ChatType
-			}
-			if localized.ChatName == "" {
-				localized.ChatName = orig.ChatName
-			}
-			rows[i] = localized
+			merged.Mentioned = merged.Mentioned || localized.Mentioned
+			rows[i] = merged
 		}
 	}
 	return stale

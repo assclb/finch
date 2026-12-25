@@ -111,7 +111,11 @@ func (a *App) side(c *ui.Context, width float32) {
 		if strings.TrimSpace(a.sidebar.query) != "" {
 			a.searchPanel(c, submitted)
 		} else {
-			a.sidebar.lookup = globalSearch{}
+			gen := a.sidebar.lookup.remote.gen
+			if a.sidebar.lookup.term != "" || a.sidebar.lookup.remote.loading || len(a.sidebar.lookup.remote.items) > 0 {
+				gen++
+			}
+			a.sidebar.lookup = globalSearch{remote: remoteSearchState{gen: gen}}
 			a.conversations(c, width)
 		}
 		ui.Row(c).Height(52).Shrink(0).PaddingX(18).Gap(10).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {

@@ -226,7 +226,7 @@ func (a *App) repair(t *thread) {
 				}
 			}
 			if end == t.chat.Position {
-				last, err := a.db.Page(storage.Timeline{ChatID: chat.ID}, nil, 1)
+				last, err := a.db.Page(storage.Timeline{ChatID: chat.ID, ExcludeTopicOnly: true}, nil, 1)
 				if err == nil && len(last.Messages) > 0 {
 					a.previewLast(t, last.Messages[0])
 				}

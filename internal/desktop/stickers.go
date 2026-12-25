@@ -23,6 +23,7 @@ type stickerLibrary struct {
 	cacheDir                string
 	cachedAt                time.Time
 	syncedAt                time.Time
+	retryAfter              time.Time
 	loaded, loading, failed bool
 	lastTab                 string
 	local                   []*localAsset
@@ -39,6 +40,9 @@ type stickerLibrary struct {
 func (a *App) loadStickers() {
 	s := &a.stickers
 	if s.loading {
+		return
+	}
+	if !s.retryAfter.IsZero() && time.Now().Before(s.retryAfter) {
 		return
 	}
 	if s.loaded && (s.syncedAt.IsZero() && a.live == nil || !s.syncedAt.IsZero() && time.Since(s.syncedAt) < stickerSyncInterval) {
@@ -68,10 +72,13 @@ func (a *App) loadStickers() {
 			s.loading = false
 			s.failed = err != nil
 			if err == nil {
+				s.retryAfter = time.Time{}
 				s.remote = list
 				s.syncedAt = time.Now()
 				s.cachedAt = s.syncedAt
 				s.saveIndex()
+			} else {
+				s.retryAfter = time.Now().Add(15 * time.Second)
 			}
 		}
 	})

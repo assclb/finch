@@ -55,6 +55,12 @@ func (a *App) evictRemoteChat(chat string) {
 			a.releaseRemote(id)
 		}
 	}
+	a.voice.mu.Lock()
+	voiceInChat := a.voice.key.Chat == chat && (a.voice.loading || a.voice.playing)
+	a.voice.mu.Unlock()
+	if voiceInChat {
+		a.voice.stop()
+	}
 }
 
 // Remember only recall IDs for this connection, independently of the eight

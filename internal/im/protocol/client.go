@@ -171,7 +171,7 @@ func (c *Client) call(ctx context.Context, cmd int32, request, response proto.Me
 	}
 	trace.mark("payload")
 	opts := decode
-	if cmd == PullFeed || cmd == PullChats {
+	if cmd == PullFeed || cmd == PullChats || cmd == pullPackets {
 		opts.DiscardUnknown = false
 	}
 	if err := opts.Unmarshal(p.Payload, response); err != nil {

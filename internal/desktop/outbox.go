@@ -138,7 +138,10 @@ func outgoingMessage(chat protocol.Chat, d protocol.Draft, id string, now time.T
 		}
 	}
 	if d.InThread {
-		m.Root, m.Anchor, m.Scope = d.Root, d.Root, "topic"
+		m.Root, m.Anchor, m.Scope, m.ThreadID = d.Root, d.Root, "topic", d.Root
+		if !d.SyncToChat && !chat.Thread {
+			m.ThreadOnly = true
+		}
 	}
 	if d.Sticker.Key != "" {
 		m.Type, m.Content = im.StickerMessage, "[表情包]"

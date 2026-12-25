@@ -149,6 +149,14 @@ func (m Message) ResolveScope(threadID string, explicitTopic bool) (string, stri
 	if !explicitTopic && m.ChatType != TopicGroup && !m.ThreadOnly && m.ThreadReplies <= 0 && !separateThread {
 		return "chat", ""
 	}
+	// A quoted message in a group chat can itself become a topic root: its
+	// thread_id equals msg_id while root_id still points to the message it quoted.
+	if hasThread && threadID == m.ID {
+		if m.Type == SystemMessage {
+			return "chat", ""
+		}
+		return "topic", m.ID
+	}
 	if m.Root != "" && m.Root != "0" && m.Root != m.ID {
 		if hasThread {
 			return "topic", threadID
@@ -162,7 +170,15 @@ func (m Message) ResolveScope(threadID string, explicitTopic bool) (string, stri
 }
 
 func (m Message) IsTopicReply() bool {
-	return m.Scope == "topic" && m.Root != "" && m.Root != "0" && m.Root != m.ID
+	if m.Scope != "topic" || m.Root == "" || m.Root == "0" || m.Root == m.ID {
+		return false
+	}
+	// A quoted message promoted to its own topic root keeps root_id pointing at
+	// the quoted message, while thread_id/anchor equal msg_id.
+	if m.ThreadID == m.ID || m.Anchor == m.ID {
+		return false
+	}
+	return true
 }
 
 func (m Message) Validate() error {

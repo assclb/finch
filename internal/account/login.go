@@ -77,6 +77,7 @@ func (l *Login) Init(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("发起扫码登录失败: %w", err)
 	}
+	defer res.Body.Close()
 	if err = checkStatus(res, "扫码登录"); err != nil {
 		return err
 	}
@@ -123,6 +124,7 @@ func (l *Login) Poll(ctx context.Context) (QRStep, error) {
 	if err != nil {
 		return QRStep{}, fmt.Errorf("查询扫码状态失败: %w", err)
 	}
+	defer res.Body.Close()
 	if err = checkStatus(res, "扫码状态"); err != nil {
 		return QRStep{}, err
 	}

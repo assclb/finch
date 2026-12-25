@@ -46,7 +46,7 @@ func (s *Store) scan(t Timeline, edge *Cursor, limit int, forward bool) ([]im.Me
 		args = append(args, *t.Anchor)
 	}
 	if t.Root != "" {
-		query += " AND anchor<>'' AND json_extract(body,'$.root_id')=? AND id!=?"
+		query += " AND anchor<>'' AND anchor!=id AND coalesce(json_extract(body,'$.thread_id'),'')!=id AND json_extract(body,'$.root_id')=? AND id!=?"
 		args = append(args, t.Root, t.Root)
 	}
 	if term := strings.TrimSpace(t.Match); term != "" {

@@ -225,7 +225,7 @@ func (a *App) ensureLiveChatEntry(chat protocol.Chat, peerID, fallbackName strin
 	if l == nil || chat.ID == "" {
 		return
 	}
-	peerID = cmp.Or(peerID, chat.PeerID)
+	peerID = cmp.Or(chat.PeerID, peerID)
 	t := l.inbox[chat.ID]
 	if t == nil {
 		t = &thread{chat: chat, peerID: peerID}
@@ -383,7 +383,11 @@ func (a *App) openRemoteResult(item protocol.SearchResult) {
 					if chat.ID == "" {
 						chat = protocol.Chat{ID: msg.ChatID, Name: item.Title, SelfID: l.account.ID, Type: max(1, msg.ChatType)}
 					}
-					a.ensureLiveChatEntry(chat, msg.From, item.Title)
+					peer := ""
+					if msg.Direction == "in" && msg.From != l.account.ID {
+						peer = msg.From
+					}
+					a.ensureLiveChatEntry(chat, peer, item.Title)
 				}
 				_, _ = a.db.Sync([]im.Message{msg})
 				a.sidebar.query = ""

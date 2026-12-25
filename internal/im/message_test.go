@@ -19,6 +19,7 @@ func TestScope(t *testing.T) {
 		{"root alone", 2, 4, "r", "", false, ""},
 		{"quote", 2, 4, "r", "r", false, ""},
 		{"quote with own thread id", 2, 4, "r", "m", false, ""},
+		{"quote promoted to topic root", 2, 4, "r", "m", true, "m"},
 		{"topic group reply", 2, 4, "r", "", true, "r"},
 		{"thread reply", 2, 4, "r", "t", false, "t"},
 		{"topic root", 3, 4, "", "", false, "m"},

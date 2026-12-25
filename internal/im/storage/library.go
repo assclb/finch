@@ -83,7 +83,9 @@ func (s *Store) Desktop() ([]byte, error) {
 
 func (s *Store) UnreadAnchor(chat string, count int) (string, error) {
 	var id string
-	err := s.db.QueryRow("SELECT id FROM messages WHERE chat=? ORDER BY created DESC,seq DESC LIMIT 1 OFFSET ?", chat, max(0, count-1)).Scan(&id)
+	err := s.db.QueryRow(`SELECT id FROM messages WHERE chat=?
+ AND (position>0 OR json_extract(body,'$.thread_only') IS NULL)
+ ORDER BY created DESC,seq DESC LIMIT 1 OFFSET ?`, chat, max(0, count-1)).Scan(&id)
 	return id, err
 }
 

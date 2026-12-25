@@ -162,10 +162,10 @@ func (a *App) mergeInbox(box protocol.Inbox, token string, version uint64) {
 		if newChat && chat.Type == im.Direct && t.peerID == "" {
 			t.peerID = a.db.RecentPeer(chat.ID)
 		}
+		wasEmpty := !t.chat.HasMessages && t.chat.Position == 0 && t.last.ID == ""
 		if chat.Last.ID != "" && advancesPreview(t.last, chat.Last) {
 			t.last = sidebarMessage(chat.Last)
 		}
-		wasEmpty := !t.chat.HasMessages && t.chat.Position == 0 && t.last.ID == ""
 		chat.HasMessages = chat.HasMessages || t.chat.HasMessages || chat.Position > 0 || chat.Last.ID != "" || t.last.ID != ""
 		chat.Last = im.Message{}
 		fresh := chat.Position >= t.chat.Position && version >= t.readVersion

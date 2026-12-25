@@ -170,6 +170,18 @@ func (a *App) attach(paths []string, data []byte, asFile bool) {
 	a.attachFor(a.active, paths, data, asFile)
 }
 
+func (a *App) enqueueAttach(req attachRequest) bool {
+	var queuedBytes int64
+	for _, q := range a.media.attachQueue {
+		queuedBytes += int64(len(q.data))
+	}
+	if len(a.media.attachQueue) >= 16 || queuedBytes+int64(len(req.data)) > 64<<20 {
+		return false
+	}
+	a.media.attachQueue = append(a.media.attachQueue, req)
+	return true
+}
+
 func (a *App) attachFor(chatID string, paths []string, data []byte, asFile bool) {
 	p := a.people[chatID]
 	if p == nil || !a.canAttach() {
@@ -178,20 +190,14 @@ func (a *App) attachFor(chatID string, paths []string, data []byte, asFile bool)
 	paths = slices.Clone(paths)
 	if a.media.done != nil {
 		if len(paths) > 0 || len(data) > 0 {
-			var queuedBytes int64
-			for _, q := range a.media.attachQueue {
-				queuedBytes += int64(len(q.data))
-			}
-			if len(a.media.attachQueue) >= 16 || queuedBytes+int64(len(data)) > 64<<20 {
-				a.problem = "待处理附件队列已满，请稍候再粘贴"
-				return
-			}
-			a.media.attachQueue = append(a.media.attachQueue, attachRequest{
+			if !a.enqueueAttach(attachRequest{
 				chatID: chatID,
 				paths:  paths,
 				data:   slices.Clone(data),
 				asFile: asFile,
-			})
+			}) {
+				a.problem = "待处理附件队列已满，请稍候再粘贴"
+			}
 		} else {
 			a.problem = "请等当前附件处理完成"
 		}

@@ -72,6 +72,23 @@ func TestCardButtonsConfirmAndExecute(t *testing.T) {
 	if got := a.live.inbox["a"].last.Content; got != "审批已同意" {
 		t.Fatalf("sidebar preview not updated after card action: got %q", got)
 	}
+
+	// Clicking a URL button on another card must clear any pending confirmation on the first card.
+	other := card
+	other.ID, other.Position, other.Created, other.Content = "card-2", 11, 601, "第二张卡片"
+	other.Buttons = []im.CardButton{{ID: "open", Label: "打开链接", OpenURL: "https://example.invalid"}}
+	if _, err := a.db.Save([]im.Message{other}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.reloadTimeline(false); err != nil {
+		t.Fatal(err)
+	}
+	a.cardAction = cardActionState{msgRef: ref(card), confirmID: "approve", confirm: card.Buttons[0]}
+	tt.Frame()
+	click(t, tt, "打开链接")
+	if a.cardAction.confirmID != "" {
+		t.Fatalf("clicking button on card-2 leaked card-1 confirmation: %+v", a.cardAction)
+	}
 }
 
 func TestStructuredCardDocRender(t *testing.T) {

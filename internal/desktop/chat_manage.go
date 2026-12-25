@@ -180,9 +180,21 @@ func (a *App) removeChatLocally(id string) {
 		return row.ID == id
 	})
 	if a.live != nil {
+		_ = a.db.ForgetHistory(id)
+		a.evictRemoteChat(id)
 		delete(a.live.inbox, id)
 		delete(a.live.shortcuts.ranks, id)
 		a.live.recent = slices.DeleteFunc(a.live.recent, func(c string) bool { return c == id })
+	}
+	if p := a.people[id]; p != nil {
+		for _, f := range p.attachments {
+			a.media.remove(f.ref.Key)
+		}
+		for _, td := range p.topicDrafts {
+			for _, f := range td.attachments {
+				a.media.remove(f.ref.Key)
+			}
+		}
 	}
 	delete(a.people, id)
 	if wasActive && len(a.chats) > 0 {

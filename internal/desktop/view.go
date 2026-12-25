@@ -175,15 +175,17 @@ func (a *App) View(c *ui.Context) {
 			}
 			if a.active == "" {
 				label := "暂时没有可显示的会话"
-				if a.live.listing {
-					label = "正在读取飞书会话…"
-				} else if a.live.problem != "" {
-					label = a.live.startupRetry.hint(a.live.problem, c.Now())
+				if a.live != nil {
+					if a.live.listing {
+						label = "正在读取飞书会话…"
+					} else if a.live.problem != "" {
+						label = a.live.startupRetry.hint(a.live.problem, c.Now())
+					}
 				}
 				ui.Column(c).Grow(1).Center().Gap(12).Children(func() {
 					ui.Image(c, appMark).Size(36, 36).Label(AppName)
 					ui.Text(c, label).FontSize(14).TextColor(pal.muted)
-					if !a.live.listing && tool(c, "重新连接", "arrow.clockwise", false) {
+					if a.live != nil && !a.live.listing && tool(c, "重新连接", "arrow.clockwise", false) {
 						a.list("")
 					}
 				})

@@ -51,7 +51,7 @@ func (s *Store) ReplyCounts(chat string, window []im.Message) (map[string]int, e
 	if len(args) == 1 {
 		return nil, nil
 	}
-	q := "SELECT json_extract(body,'$.root_id') AS root,count(*) FROM messages WHERE chat=? AND anchor<>'' AND json_extract(body,'$.root_id') IN (?" + strings.Repeat(",?", len(args)-2) + ") AND id!=root AND coalesce(json_extract(body,'$.removed'),0)=0 GROUP BY root"
+	q := "SELECT json_extract(body,'$.root_id') AS root,count(*) FROM messages WHERE chat=? AND anchor<>'' AND anchor!=id AND coalesce(json_extract(body,'$.thread_id'),'')!=id AND json_extract(body,'$.root_id') IN (?" + strings.Repeat(",?", len(args)-2) + ") AND id!=root AND coalesce(json_extract(body,'$.removed'),0)=0 GROUP BY root"
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -85,7 +85,7 @@ func (s *Store) TopicPreviews(chat string, roots []string, excludeID string, lim
  SELECT json_extract(body,'$.root_id') AS root, body, created, seq,
   ROW_NUMBER() OVER (PARTITION BY json_extract(body,'$.root_id') ORDER BY created DESC, seq DESC) AS rn
  FROM messages
- WHERE chat=? AND anchor<>'' AND json_extract(body,'$.root_id') IN (?` + strings.Repeat(",?", len(roots)-1) + `)
+ WHERE chat=? AND anchor<>'' AND anchor!=id AND coalesce(json_extract(body,'$.thread_id'),'')!=id AND json_extract(body,'$.root_id') IN (?` + strings.Repeat(",?", len(roots)-1) + `)
   AND id != json_extract(body,'$.root_id')
   AND id != ?
   AND coalesce(json_extract(body,'$.removed'),0)=0

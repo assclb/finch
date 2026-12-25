@@ -61,6 +61,7 @@ type topicPanel struct {
 	feed                           ui.ListState
 	loadError                      string
 	remoteNextEnd                  int
+	remoteRetryEnd                 int
 	loading, remoteFailed, fetched bool
 }
 
@@ -77,21 +78,36 @@ func (a *App) openTopic(m im.Message) {
 		root = m.Root
 	}
 	key := messageRef{m.ChatID, root}
+	if a.pane.name == "话题" && a.pane.topic.key == key && a.pane.topic.draft != nil {
+		if a.pane.topic.draft.Parent != m.ID && m.IsTopicReply() {
+			a.pane.topic.draft.Parent = m.ID
+		}
+		a.loadTopic()
+		return
+	}
 	p := a.people[key.Chat]
+	if p == nil {
+		return
+	}
 	if p.topicDrafts == nil {
 		p.topicDrafts = map[string]*topicDraft{}
 	}
 	d := p.topicDrafts[root]
 	if d == nil {
 		d = &topicDraft{Parent: m.ID}
-		p.topicDrafts[root] = d
 	}
 	a.showTopic(key, d)
 }
 
 func (a *App) showTopic(key messageRef, d *topicDraft) {
 	a.selectPanel("话题")
-	a.pane.topic = topicPanel{key: key, draft: d, remoteNextEnd: -1, feed: ui.ListState{FollowEnd: true}}
+	if p := a.people[key.Chat]; p != nil {
+		if p.topicDrafts == nil {
+			p.topicDrafts = map[string]*topicDraft{}
+		}
+		p.topicDrafts[key.ID] = d
+	}
+	a.pane.topic = topicPanel{key: key, draft: d, remoteNextEnd: -1, remoteRetryEnd: -1, feed: ui.ListState{FollowEnd: true}}
 	a.loadTopic()
 	a.pane.topic.feed.ScrollToEnd()
 	a.loadRemoteTopic()
@@ -100,7 +116,9 @@ func (a *App) showTopic(key messageRef, d *topicDraft) {
 func (a *App) closeTopic() {
 	t := &a.pane.topic
 	if d := t.draft; d != nil && !d.sending && strings.TrimSpace(d.Text) == "" && len(d.attachments) == 0 {
-		delete(a.people[t.key.Chat].topicDrafts, t.key.ID)
+		if p := a.people[t.key.Chat]; p != nil && p.topicDrafts[t.key.ID] == d {
+			delete(p.topicDrafts, t.key.ID)
+		}
 	}
 }
 
@@ -183,13 +201,15 @@ func (a *App) attachTopic(key messageRef, paths []string, data []byte, asFile bo
 	paths = slices.Clone(paths)
 	if a.media.done != nil {
 		if len(paths) > 0 || len(data) > 0 {
-			a.media.attachQueue = append(a.media.attachQueue, attachRequest{
+			if !a.enqueueAttach(attachRequest{
 				chatID:    key.Chat,
 				topicRoot: key.ID,
 				paths:     paths,
 				data:      slices.Clone(data),
 				asFile:    asFile,
-			})
+			}) {
+				d.problem = "待处理附件队列已满，请稍候再粘贴"
+			}
 		} else {
 			d.problem = "请等当前附件处理完成"
 		}
@@ -364,7 +384,9 @@ func (a *App) sendNextTopicItem(key messageRef, d *topicDraft) {
 			d.sending = false
 			d.pendingReply = ""
 			if a.pane.topic.draft != d && strings.TrimSpace(d.Text) == "" && len(d.attachments) == 0 {
-				delete(a.people[key.Chat].topicDrafts, key.ID)
+				if p := a.people[key.Chat]; p != nil && p.topicDrafts[key.ID] == d {
+					delete(p.topicDrafts, key.ID)
+				}
 			}
 		})
 		return
@@ -380,7 +402,9 @@ func (a *App) sendNextTopicItem(key messageRef, d *topicDraft) {
 			d.sending = false
 			a.refreshTopicAfterSend(key, d, result.cacheErr)
 			if a.pane.topic.draft != d && strings.TrimSpace(d.Text) == "" && len(d.attachments) == 0 {
-				delete(a.people[key.Chat].topicDrafts, key.ID)
+				if p := a.people[key.Chat]; p != nil && p.topicDrafts[key.ID] == d {
+					delete(p.topicDrafts, key.ID)
+				}
 			}
 		})
 		return
@@ -411,6 +435,8 @@ func (a *App) finishTopic(key messageRef, d *topicDraft, req protocol.Draft, err
 	}
 	a.refreshTopicAfterSend(key, d, err)
 	if a.pane.topic.draft != d && strings.TrimSpace(d.Text) == "" && len(d.attachments) == 0 {
-		delete(a.people[key.Chat].topicDrafts, key.ID)
+		if p := a.people[key.Chat]; p != nil && p.topicDrafts[key.ID] == d {
+			delete(p.topicDrafts, key.ID)
+		}
 	}
 }
