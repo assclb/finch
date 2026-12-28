@@ -183,7 +183,7 @@ func TestActionsMedia(t *testing.T) {
 	click(t, tt, "查看附件 sample-cover")
 	mediaIdle(t, a, tt)
 	click(t, tt, "放大")
-	if a.display.zoom != 1.5 {
+	if a.display.zoom != 1.25 {
 		t.Fatal(a.display.zoom)
 	}
 	click(t, tt, "复制图片")

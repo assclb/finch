@@ -5,6 +5,7 @@ import (
 	"image"
 	"sync"
 	"testing"
+	"time"
 
 	"finch/internal/im"
 	"finch/internal/im/protocol"
@@ -315,8 +316,8 @@ func TestImageViewerRotateAndZoomShortcuts(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyEqual)
 	tt.Frame()
-	if a.display.zoom != 1.5 {
-		t.Fatalf("expected Cmd+= zoom=1.5, got %v", a.display.zoom)
+	if a.display.zoom != 1.25 {
+		t.Fatalf("expected Cmd+= zoom=1.25, got %v", a.display.zoom)
 	}
 	tt.Key(ui.Cmd, ui.KeyMinus)
 	tt.Frame()
@@ -349,20 +350,78 @@ func TestImageViewerRotateAndZoomShortcuts(t *testing.T) {
 		t.Fatal("expected opening independent floating window to close inline viewer")
 	}
 
-	// High-res Retina screenshot offers 1:1 actual-size toggle and starts tall images at the top.
+	// High-res tall screenshot (1520 x 4728 -> 760 x 2364 Retina DIPs): verify
+	// 1:1 starts flush with stage top, dragging reaches exact stage bottom with
+	// zero truncation, wheel zooms smoothly, and double-click toggles fit/1:1.
 	a.display.asset = a.media.items["cover"]
 	a.display.zoom = 1
 	a.display.bitmap = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1520, 4728)))
 	tt.Frame()
+	stageRect, ok := tt.Find("图片画布")
+	if !ok {
+		t.Fatal("expected 图片画布 stage element")
+	}
+
 	click(t, tt, "1:1")
 	tt.Frame()
 	if a.display.zoom <= 3.0 || a.display.offset.Y <= 0 {
 		t.Fatalf("expected 1:1 zoom on tall screenshot to zoom in and align to top, got zoom=%v offset=%+v", a.display.zoom, a.display.offset)
 	}
+	imgTopRect, ok := tt.Find("预览图片")
+	if !ok {
+		t.Fatal("expected 预览图片 element at 1:1")
+	}
+	if diff := imgTopRect.Y - stageRect.Y; diff < -1 || diff > 1 {
+		t.Fatalf("expected tall 1:1 image top to align with stage top (stage.Y=%v, img.Y=%v)", stageRect.Y, imgTopRect.Y)
+	}
+
+	// Drag image far upward to reveal the very bottom of the 2364-DIP image.
+	cx, cy := stageRect.X+stageRect.W/2, stageRect.Y+stageRect.H/2
+	tt.Press(cx, cy)
+	tt.Move(cx, cy-3000)
+	tt.Release(cx, cy-3000)
+	tt.Frame()
+	imgBottomRect, ok := tt.Find("预览图片")
+	if !ok {
+		t.Fatal("expected 预览图片 element after drag")
+	}
+	if diff := (imgBottomRect.Y + imgBottomRect.H) - (stageRect.Y + stageRect.H); diff < -1 || diff > 1 {
+		t.Fatalf("expected dragging down to reveal exact image bottom without truncation (stage bottom=%v, img bottom=%v, offset=%+v)",
+			stageRect.Y+stageRect.H, imgBottomRect.Y+imgBottomRect.H, a.display.offset)
+	}
+
+	// Trackpad two-finger scroll pans back upward smoothly.
+	bottomOff := a.display.offset.Y
+	tt.Scroll(cx, cy, 0, -200)
+	tt.Frame()
+	if a.display.offset.Y <= bottomOff {
+		t.Fatalf("expected two-finger scroll up to pan toward top (before=%v, after=%v)", bottomOff, a.display.offset.Y)
+	}
+
+	// Reset to fit, then verify mouse wheel zooms in smoothly and double-click toggles.
 	click(t, tt, "适应窗口")
 	tt.Frame()
 	if a.display.zoom != 1 || a.display.offset != (ui.Point{}) {
 		t.Fatalf("expected fit toggle to reset zoom and offset, got zoom=%v offset=%+v", a.display.zoom, a.display.offset)
+	}
+	tt.Wheel(cx, cy, 0, -40)
+	tt.Frame()
+	if a.display.zoom <= 1.05 {
+		t.Fatalf("expected mouse wheel up to zoom in, got zoom=%v", a.display.zoom)
+	}
+	// Double-click while zoomed resets back to 100%; double-click at 100% jumps to 1:1.
+	tt.ClickAt(cx, cy)
+	tt.ClickAt(cx, cy)
+	tt.Frame()
+	if a.display.zoom != 1 {
+		t.Fatalf("expected double-click while zoomed to reset to fit, got zoom=%v", a.display.zoom)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.ClickAt(cx, cy)
+	tt.ClickAt(cx, cy)
+	tt.Frame()
+	if a.display.zoom <= 3.0 {
+		t.Fatalf("expected double-click at fit to zoom to 1:1 on tall screenshot, got zoom=%v", a.display.zoom)
 	}
 }
 
