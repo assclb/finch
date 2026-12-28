@@ -5,8 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"finch/internal/localapi"
 	"finch/internal/im"
+	"finch/internal/im/protocol"
+	"finch/internal/im/storage"
+	"finch/internal/localapi"
 )
 
 func readLocal(t *testing.T, a *App, q localapi.Request) localapi.Reply {
@@ -116,5 +118,50 @@ func TestQueryColdLiveChat(t *testing.T) {
 	r := readLocal(t, a, localapi.Request{Command: "status"})
 	if r.Data.(map[string]any)["text_outbox"].(map[string]int)["unconfirmed"] != 1 || a.active != "a" || a.live.pending != 0 || len(f.keys) != 0 {
 		t.Fatal(r)
+	}
+}
+
+func TestQuerySnapshotAndPeople(t *testing.T) {
+	a, _ := screen(t)
+	defer a.CloseMedia()
+	root := a.chat.messages[0]
+	m := root
+	m.ID = "doc-msg"
+	m.Created = root.Created + 5
+	m.Content = "参考文档 https://fzzz.feishu.cn/wiki/Ba1swAto8i12mYkHSpzcejBPnKR"
+	if _, err := a.db.Save([]im.Message{m}); err != nil {
+		t.Fatal(err)
+	}
+	sn := readLocal(t, a, localapi.Request{Command: "snapshot", Limit: 10})
+	if !sn.OK || sn.Scope != "local_cache" {
+		t.Fatalf("unexpected snapshot reply: %+v", sn)
+	}
+	raw, _ := json.Marshal(sn)
+	if !strings.Contains(string(raw), "Ba1swAto8i12mYkHSpzcejBPnKR") || !strings.Contains(string(raw), `"context"`) {
+		t.Fatalf("expected doc_links and context in snapshot: %s", string(raw))
+	}
+	ppl := readLocal(t, a, localapi.Request{Command: "people", Limit: 20})
+	if !ppl.OK {
+		t.Fatalf("unexpected people reply: %+v", ppl)
+	}
+	praw, _ := json.Marshal(ppl)
+	if !strings.Contains(string(praw), `"user_id"`) {
+		t.Fatalf("expected people list, got %s", string(praw))
+	}
+}
+
+func TestQueryPeopleExcludesGroupNames(t *testing.T) {
+	f := &fakeService{allow: true}
+	a, tt := connected(t, f)
+	waitJobs(t, a, tt, 0)
+	// Simulate a group chat carrying a non-empty peerID; people must never use
+	// the group chat's name as a person's display name.
+	a.live.inbox["g1"] = &thread{chat: protocol.Chat{ID: "g1", Name: "专项群", Type: im.Group}, peerID: "u99"}
+	a.chats = append(a.chats, storage.ChatSummary{ID: "g1", Name: "专项群", Type: im.Group})
+	a.people["g1"] = &contact{name: "专项群", members: 10}
+	ppl := readLocal(t, a, localapi.Request{Command: "people", Limit: 50})
+	raw, _ := json.Marshal(ppl)
+	if !ppl.OK || strings.Contains(string(raw), "专项群") {
+		t.Fatalf("group name leaked into people list: %s", string(raw))
 	}
 }

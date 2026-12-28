@@ -3,8 +3,9 @@ package desktop
 import (
 	"strings"
 
-	"finch/internal/query"
+	"finch/internal/im"
 	"finch/internal/im/storage"
+	"finch/internal/query"
 )
 
 func (a *App) queryChat(c storage.ChatSummary) query.Chat {
@@ -60,7 +61,7 @@ func (a *App) QuerySnapshot(command string) query.Snapshot {
 		s.Names = make(map[string]string, len(a.chats))
 	}
 	for _, row := range a.chats {
-		if command == "context" && row.ID != a.active {
+		if (command == "context" || command == "snapshot") && row.ID != a.active {
 			continue
 		}
 		chat := a.queryChat(row)
@@ -71,14 +72,14 @@ func (a *App) QuerySnapshot(command string) query.Snapshot {
 			s.Names[row.ID] = chat.Name
 			continue
 		}
-		if command != "context" {
+		if command != "context" && command != "people" {
 			s.Chats = append(s.Chats, chat)
 		}
 	}
 	if a.pane.name == "话题" {
 		s.Current.Topic = a.pane.topic.key.ID
 	}
-	if command == "context" {
+	if command == "context" || command == "snapshot" {
 		c := &s.Current
 		c.Panel, c.Focused = a.pane.name, a.chat.focused
 		if p := a.people[a.active]; p != nil {
@@ -98,7 +99,57 @@ func (a *App) QuerySnapshot(command string) query.Snapshot {
 			l.inbox[a.active].countDelivery(c.Delivery)
 		}
 	}
-	if command == "inspect" || command == "messages" || command == "thread" {
+	if command == "people" {
+		seen := map[string]bool{}
+		addPerson := func(id, name, chatID string, self bool) {
+			id = strings.TrimSpace(id)
+			name = strings.TrimSpace(name)
+			if id == "" || id == "0" || name == "" || seen[id] {
+				return
+			}
+			seen[id] = true
+			s.People = append(s.People, query.Person{UserID: id, Name: name, ChatID: chatID, Self: self})
+		}
+		if l != nil {
+			selfChat := ""
+			for _, row := range a.chats {
+				if t := l.inbox[row.ID]; t != nil && t.selfChat() {
+					selfChat = row.ID
+					break
+				}
+			}
+			selfName := strings.TrimSpace(l.account.Name)
+			if selfName == "" {
+				selfName = strings.TrimSpace(a.members.people[l.account.ID].Name)
+			}
+			addPerson(l.account.ID, selfName, selfChat, true)
+			for _, row := range a.chats {
+				t := l.inbox[row.ID]
+				if t == nil || t.chat.Type != im.Direct || t.peerID == "" || t.selfChat() {
+					continue
+				}
+				name := strings.TrimSpace(a.members.people[t.peerID].Name)
+				if name == "" && a.people[row.ID] != nil {
+					name = strings.TrimSpace(a.people[row.ID].name)
+				}
+				if name == "" {
+					name = strings.TrimSpace(row.Name)
+				}
+				addPerson(t.peerID, name, row.ID, false)
+			}
+		} else {
+			for _, row := range a.chats {
+				if row.Type == 1 && a.people[row.ID] != nil {
+					addPerson(row.ID, a.people[row.ID].name, row.ID, false)
+				}
+			}
+		}
+		for id, p := range a.members.people {
+			addPerson(id, p.Name, "", l != nil && id == l.account.ID)
+		}
+		return s
+	}
+	if command == "inspect" || command == "messages" || command == "thread" || command == "snapshot" {
 		s.ReceiptChat = a.active
 		s.Receipts = make(map[string][2]int)
 		for id, v := range a.chat.receipts.rows {

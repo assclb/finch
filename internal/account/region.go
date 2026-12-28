@@ -60,3 +60,28 @@ func (r Region) qrRedirect() string {
 func (r Region) loginPageURL() string {
 	return r.AccountsBase + "/accounts/page/login?app_id=1"
 }
+
+// RegionByName resolves a saved credential region name to its deployment
+// endpoints, defaulting to Feishu when unset.
+func RegionByName(name string) Region {
+	if strings.EqualFold(strings.TrimSpace(name), Lark.Name) {
+		return Lark
+	}
+	return Feishu
+}
+
+// SpaceAPIBase returns the shared Space API origin for this deployment.
+func (r Region) SpaceAPIBase() string {
+	if r.Name == Lark.Name {
+		return "https://internal-api-space.larksuite.com"
+	}
+	return "https://internal-api-space.feishu.cn"
+}
+
+// DriveHomeURL returns the entry URL that redirects to the user's tenant host.
+func (r Region) DriveHomeURL() string {
+	if r.Name == Lark.Name {
+		return "https://www.larksuite.com/drive/home/"
+	}
+	return "https://www.feishu.cn/drive/home/"
+}

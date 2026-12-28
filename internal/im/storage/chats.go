@@ -58,3 +58,47 @@ WHERE json_extract(body,'$.chat_type')=? AND json_extract(body,'$.direction')='i
 	}
 	return id
 }
+
+type SenderHint struct {
+	UserID string
+	Name   string
+}
+
+// KnownSenders returns distinct cached message senders ordered by most recent
+// activity, giving local people lookup coverage beyond the in-memory LRU.
+func (s *Store) KnownSenders(limit int) ([]SenderHint, error) {
+	if limit < 1 {
+		limit = 200
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	rows, err := s.db.Query(`
+SELECT json_extract(body,'$.from_id') AS uid,
+       json_extract(body,'$.sender_name') AS name,
+       MAX(created) AS last_seen
+FROM messages
+WHERE coalesce(json_extract(body,'$.from_id'),'') NOT IN ('','0')
+  AND coalesce(json_extract(body,'$.sender_name'),'') != ''
+  AND coalesce(json_extract(body,'$.msg_type'),0) != ?
+GROUP BY uid
+ORDER BY last_seen DESC
+LIMIT ?`, im.SystemMessage, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SenderHint
+	for rows.Next() {
+		var uid, name string
+		var last int64
+		if err := rows.Scan(&uid, &name, &last); err != nil {
+			return nil, err
+		}
+		if uid == "" || name == "" || name == uid {
+			continue
+		}
+		out = append(out, SenderHint{UserID: uid, Name: name})
+	}
+	return out, rows.Err()
+}

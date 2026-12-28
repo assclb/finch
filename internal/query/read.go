@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
+	"strings"
 
 	"finch/internal/localapi"
 	"finch/internal/im"
@@ -36,12 +38,20 @@ type Context struct {
 	TopicDraft   bool           `json:"has_topic_draft,omitempty"`
 	Delivery     map[string]int `json:"text_outbox,omitempty"`
 }
+type Person struct {
+	UserID string `json:"user_id"`
+	Name   string `json:"name"`
+	ChatID string `json:"chat_id,omitempty"`
+	Self   bool   `json:"self,omitempty"`
+}
+
 type Snapshot struct {
 	Store       *storage.Store
 	Mode        string
 	Current     Context
 	Status      map[string]any
 	Chats       []Chat
+	People      []Person
 	Names       map[string]string
 	Senders     map[string]string
 	ReceiptChat string
@@ -78,6 +88,10 @@ func (s Snapshot) run(q localapi.Request) localapi.Reply {
 		}
 		r.Data = rows
 		return r
+	case "people":
+		return s.queryPeople(q)
+	case "snapshot":
+		return s.querySnapshot(q)
 	}
 	r.Scope = "local_cache"
 	var before *storage.Cursor
@@ -241,5 +255,181 @@ func (s Snapshot) describe(m im.Message) map[string]any {
 	if len(files) > 0 {
 		row["attachments"] = files
 	}
+	if links := ExtractDocLinks(m); len(links) > 0 {
+		row["doc_links"] = links
+	}
 	return row
+}
+
+func (s Snapshot) queryPeople(q localapi.Request) localapi.Reply {
+	byID := make(map[string]Person, len(s.People))
+	order := make([]string, 0, len(s.People))
+	upsert := func(p Person) {
+		p.UserID = strings.TrimSpace(p.UserID)
+		p.Name = strings.TrimSpace(p.Name)
+		if p.UserID == "" || p.UserID == "0" {
+			return
+		}
+		if cur, ok := byID[p.UserID]; ok {
+			if cur.Name == "" || cur.Name == cur.UserID {
+				cur.Name = p.Name
+			}
+			if cur.ChatID == "" {
+				cur.ChatID = p.ChatID
+			}
+			cur.Self = cur.Self || p.Self
+			byID[p.UserID] = cur
+			return
+		}
+		if p.Name == "" {
+			return
+		}
+		byID[p.UserID] = p
+		order = append(order, p.UserID)
+	}
+	for _, p := range s.People {
+		upsert(p)
+	}
+	if s.Store != nil {
+		if hints, err := s.Store.KnownSenders(500); err == nil {
+			for _, h := range hints {
+				upsert(Person{UserID: h.UserID, Name: h.Name})
+			}
+		}
+	}
+	term := strings.ToLower(strings.TrimSpace(q.Term))
+	matched := make([]Person, 0, len(order))
+	for _, id := range order {
+		p := byID[id]
+		if term != "" && !strings.Contains(strings.ToLower(p.Name), term) && !strings.Contains(strings.ToLower(p.UserID), term) {
+			continue
+		}
+		matched = append(matched, p)
+	}
+	rank := func(p Person) int {
+		if term == "" {
+			if p.Self {
+				return 0
+			}
+			if p.ChatID != "" {
+				return 1
+			}
+			return 2
+		}
+		lower := strings.ToLower(p.Name)
+		switch {
+		case lower == term || strings.ToLower(p.UserID) == term:
+			return 0
+		case strings.HasPrefix(lower, term):
+			return 1
+		case p.ChatID != "":
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(matched, func(i, j int) bool {
+		ri, rj := rank(matched[i]), rank(matched[j])
+		if ri != rj {
+			return ri < rj
+		}
+		if matched[i].Name != matched[j].Name {
+			return matched[i].Name < matched[j].Name
+		}
+		return matched[i].UserID < matched[j].UserID
+	})
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	start, _ := strconv.Atoi(q.Cursor)
+	if start > len(matched) {
+		start = len(matched)
+	}
+	end := start + limit
+	next := ""
+	if end < len(matched) {
+		next = strconv.Itoa(end)
+	} else {
+		end = len(matched)
+	}
+	return localapi.Reply{OK: true, Scope: "local_cache", Data: matched[start:end], Next: next}
+}
+
+func (s Snapshot) querySnapshot(q localapi.Request) localapi.Reply {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	data := map[string]any{"context": s.Current}
+	if s.Current.Active == nil {
+		return localapi.Reply{OK: true, Scope: "desktop", Data: data}
+	}
+	active := s.Current.Active
+	allLinks := make([]DocLink, 0)
+	seenLinks := map[string]bool{}
+	collectLinks := func(row map[string]any) {
+		links, ok := row["doc_links"].([]DocLink)
+		if !ok {
+			return
+		}
+		for _, l := range links {
+			if !seenLinks[l.URL] {
+				seenLinks[l.URL] = true
+				allLinks = append(allLinks, l)
+			}
+		}
+	}
+	timeline := storage.Timeline{ChatID: active.ID, ExcludeTopicOnly: s.Mode == "live"}
+	if page, err := s.Store.Page(timeline, nil, limit); err == nil {
+		if !active.Loaded && len(page.Messages) == 0 {
+			data["messages"] = []map[string]any{}
+			data["messages_status"] = "not_cached"
+		} else {
+			rows := make([]map[string]any, 0, len(page.Messages))
+			for _, m := range page.Messages {
+				row := s.describe(m)
+				collectLinks(row)
+				rows = append(rows, row)
+			}
+			data["messages"] = rows
+			if next := cursor(page.Older); next != "" {
+				data["messages_next_cursor"] = next
+			}
+		}
+	} else {
+		data["messages_status"] = "cache_error"
+	}
+	if topicID := s.Current.Topic; topicID != "" && topicID != "0" {
+		root, err := s.Store.Get(active.ID, topicID)
+		if err == nil && root.IsTopicReply() {
+			root, err = s.Store.Get(active.ID, root.Root)
+		}
+		if err != nil {
+			data["thread_status"] = "not_cached"
+		} else {
+			tpage, terr := s.Store.Page(storage.Timeline{ChatID: active.ID, Root: root.ID, ExcludeTopicOnly: s.Mode == "live"}, nil, limit)
+			if terr != nil {
+				data["thread_status"] = "cache_error"
+			} else {
+				rootRow := s.describe(root)
+				collectLinks(rootRow)
+				replies := make([]map[string]any, 0, len(tpage.Messages))
+				for _, m := range tpage.Messages {
+					row := s.describe(m)
+					collectLinks(row)
+					replies = append(replies, row)
+				}
+				threadData := map[string]any{"root": rootRow, "messages": replies}
+				if next := cursor(tpage.Older); next != "" {
+					threadData["next_cursor"] = next
+				}
+				data["thread"] = threadData
+			}
+		}
+	}
+	if len(allLinks) > 0 {
+		data["doc_links"] = allLinks
+	}
+	return localapi.Reply{OK: true, Scope: "local_cache", Data: data}
 }

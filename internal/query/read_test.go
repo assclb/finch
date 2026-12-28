@@ -161,3 +161,78 @@ func TestSnapshotQueries(t *testing.T) {
 		t.Fatalf("expected not_cached error, got %+v", rep)
 	}
 }
+
+func TestDocLinksSnapshotAndPeople(t *testing.T) {
+	db := openQueryTestStore(t)
+	linkMsg := im.Message{
+		ChatID:     "c1",
+		ID:         "m5",
+		Created:    140,
+		Type:       4,
+		From:       "u3",
+		SenderName: "陈伟佳",
+		Direction:  "in",
+		Scope:      "chat",
+		Content:    "看下架构方案 https://fzzz.feishu.cn/docx/OFp4djASEoJz8Rx1bsQcj2N3nid?from=from_copylink，表格在按钮里",
+		Fragments: []im.Fragment{
+			{Href: "https://fzzz.feishu.cn/wiki/Ba1swAto8i12mYkHSpzcejBPnKR"},
+			{Href: "https://fzzz.feishu.cn/docx/OFp4djASEoJz8Rx1bsQcj2N3nid"},
+		},
+		Buttons: []im.CardButton{
+			{ID: "b1", Label: "排期表", OpenURL: "https://fzzz.feishu.cn/base/PMZGb1SWyaxuVdshXEhcQGHrnJf?table=tbl1"},
+		},
+	}
+	if _, err := db.Sync([]im.Message{linkMsg}); err != nil {
+		t.Fatal(err)
+	}
+
+	links := ExtractDocLinks(linkMsg)
+	if len(links) != 3 {
+		t.Fatalf("expected 3 deduplicated doc links, got %+v", links)
+	}
+	if links[0].Type != "docx" || links[0].Token != "OFp4djASEoJz8Rx1bsQcj2N3nid" || links[0].URL != "https://fzzz.feishu.cn/docx/OFp4djASEoJz8Rx1bsQcj2N3nid" {
+		t.Fatalf("unexpected first link: %+v", links[0])
+	}
+	if links[1].Type != "wiki" || links[2].Type != "base" {
+		t.Fatalf("unexpected link types: %+v", links)
+	}
+
+	active := Chat{ID: "c1", Name: "研发群", Kind: 2, Unread: 1, Loaded: true, Last: 140}
+	snap := Snapshot{
+		Store:   db,
+		Mode:    "live",
+		Current: Context{Active: &active, Topic: "m2"},
+		Chats:   []Chat{active},
+		People: []Person{
+			{UserID: "me", Name: "陈霖斌", Self: true},
+			{UserID: "u1", Name: "林青", ChatID: "p2p_u1"},
+		},
+		Senders: map[string]string{"u1": "林青", "u3": "陈伟佳"},
+	}
+
+	// snapshot returns context + messages + thread + aggregated doc_links in one call.
+	sn := snap.Run(localapi.Request{Command: "snapshot", Limit: 10})
+	if !sn.OK || sn.Scope != "local_cache" {
+		t.Fatalf("unexpected snapshot reply: %+v", sn)
+	}
+	sd := sn.Data.(map[string]any)
+	if _, ok := sd["thread"].(map[string]any); !ok {
+		t.Fatalf("expected thread block in snapshot: %+v", sd)
+	}
+	aggLinks, ok := sd["doc_links"].([]DocLink)
+	if !ok || len(aggLinks) != 3 {
+		t.Fatalf("expected 3 aggregated doc_links in snapshot, got %+v", sd["doc_links"])
+	}
+
+	// people merges in-memory contacts with SQLite KnownSenders (finds u3 陈伟佳 from DB).
+	ppl := snap.Run(localapi.Request{Command: "people", Term: "陈伟佳", Limit: 10})
+	rows, ok := ppl.Data.([]Person)
+	if !ppl.OK || !ok || len(rows) != 1 || rows[0].UserID != "u3" {
+		t.Fatalf("expected 陈伟佳 (u3) from SQLite fallback, got %+v", ppl)
+	}
+	allPpl := snap.Run(localapi.Request{Command: "people", Limit: 10})
+	allRows := allPpl.Data.([]Person)
+	if !allPpl.OK || len(allRows) < 3 || !allRows[0].Self {
+		t.Fatalf("expected self first and >=3 people, got %+v", allRows)
+	}
+}

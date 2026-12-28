@@ -519,3 +519,18 @@ func (c *Credentials) Reload(ctx context.Context, region Region) error {
 	}
 	return c.refresh(ctx, newAuthedClient(region, c.Cookies, 20*time.Second), region)
 }
+
+// NewSpaceHTTP builds a read-only HTTP client scoped to the account's own
+// Feishu/Lark domains without exposing raw cookies outside internal/account.
+// Redirects are not followed automatically so session-expired login bounces
+// surface deterministically instead of parsing HTML.
+func NewSpaceHTTP(creds *Credentials) (*http.Client, Region, string, error) {
+	if creds == nil || len(creds.Cookies) == 0 {
+		return nil, Region{}, "", ErrNoCredentials
+	}
+	region := RegionByName(creds.Region)
+	client := newAuthedClient(region, creds.Cookies, 20*time.Second)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	csrf := cmpOr(creds.CSRF, creds.Cookies["swp_csrf_token"], creds.Cookies["_csrf_token"])
+	return client, region, csrf, nil
+}

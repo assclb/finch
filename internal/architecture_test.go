@@ -19,11 +19,13 @@ func TestModuleImports(t *testing.T) {
 		"finch/internal/preview",
 		"finch/internal/query",
 		"finch/internal/screenshot",
+		"finch/internal/space",
 	}
 	for dir, forbidden := range map[string][]string{
-		"localapi":    {ui, "finch/internal/im", "finch/internal/account", "finch/internal/desktop", "database/sql"},
-		"query":       {ui, "finch/internal/desktop", "finch/internal/account", "finch/internal/im/protocol", "net"},
-		"account":     {ui, "finch/internal/desktop", "finch/internal/im/storage"},
+		"localapi":    {ui, "finch/internal/im", "finch/internal/account", "finch/internal/desktop", "finch/internal/space", "database/sql"},
+		"query":       {ui, "finch/internal/desktop", "finch/internal/account", "finch/internal/space", "finch/internal/im/protocol", "net"},
+		"account":     {ui, "finch/internal/desktop", "finch/internal/im/storage", "finch/internal/space"},
+		"space":       {ui, "finch/internal/desktop", "finch/internal/im", "finch/internal/localapi", "database/sql"},
 		"attachment":  {ui, "finch/internal/desktop", "finch/internal/im", "database/sql", "net/http", "os"},
 		"desktop":     {"finch/internal/im/protocol/pb", "google.golang.org/protobuf"},
 		"preview":     {ui, "finch/internal/desktop", "finch/internal/im/storage", "database/sql", "os", "net/http"},
