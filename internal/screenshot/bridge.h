@@ -9,6 +9,7 @@ typedef struct {
 } FJState;
 int fjPinCount(void);
 int fjAllowed(void);
+void fjWarmup(void);
 void fjStart(uintptr_t window, int hide, int mode);
 void fjRecognizeData(const void *bytes, int len);
 void fjPinData(const void *bytes, int len);
@@ -21,7 +22,9 @@ void fjCopy(NSImage *image);
 void fjSave(NSImage *image);
 void fjRecognize(NSImage *image, BOOL copy);
 void fjAlert(NSString *s);
-void fjShow(NSImage *image, NSScreen *screen, int mode);
+void fjWarmOverlay(void);
+void fjShow(CGImageRef cgImage, NSImage *image, NSScreen *screen, int mode);
+void fjWarmToolbarIcons(void);
 NSColor *fjColor(int n);
 NSImage *fjFlatten(NSRect area, CGFloat scale);
 void fjLoadStyle(void);
@@ -35,5 +38,4 @@ void fjButtonHover(NSButton *, BOOL);
 void fjPosition(NSView *, FJState);
 void fjPaint(NSImage *source);
 static inline NSRect fjRect(FJBox b) { return NSMakeRect(b.x, b.y, b.w, b.h); }
-void fjPreview(NSImage *source, NSRect bounds, int mode, NSPoint pointer, NSString *hint, CGFloat scale);
 #endif

@@ -62,9 +62,8 @@ void fjButtonHover(NSButton *button, BOOL hovered) {
     }
 }
 
-NSView *fjBar(NSView *owner, int mode) {
-    NSView *bar = fjStrip();
-    NSArray *icons = @[
+static NSArray<NSString *> *fjToolbarIconNames(void) {
+    return @[
         @"cursorarrow",
         @"rectangle",
         @"oval",
@@ -86,6 +85,18 @@ NSView *fjBar(NSView *owner, int mode) {
         @"xmark",
         @"checkmark"
     ];
+}
+
+// Touch SF Symbols once on a background queue after startup so CoreGlyphs
+// catalog loading never stalls the first screenshot overlay presentation.
+void fjWarmToolbarIcons(void) {
+    for (NSString *name in fjToolbarIconNames())
+        (void)[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+}
+
+NSView *fjBar(NSView *owner, int mode) {
+    NSView *bar = fjStrip();
+    NSArray *icons = fjToolbarIconNames();
     NSArray *names = @[
         @"移动标注或选区",
         @"矩形",

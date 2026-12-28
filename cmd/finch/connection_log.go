@@ -14,8 +14,12 @@ const maxConnectionLog = 128 << 10
 // Invoked on the window thread once per finished list request. Keep at most
 // one previous segment. No raw errors, URLs or message data enter this file.
 func (s *shell) logInbox(report desktop.InboxReport) error {
+	return s.appendConnectionLog(fmt.Sprintf("inbox %s", report))
+}
+
+func (s *shell) appendConnectionLog(entry string) error {
 	path := filepath.Join(s.root, "connection.log")
-	line := fmt.Sprintf("%s inbox %s\n", time.Now().Format(time.RFC3339), report)
+	line := fmt.Sprintf("%s %s\n", time.Now().Format(time.RFC3339), entry)
 	info, err := os.Stat(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err

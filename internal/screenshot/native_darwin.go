@@ -10,19 +10,30 @@ package screenshot
 */
 import "C"
 import (
+	"fmt"
 	"image"
 	"unsafe"
 )
 
 const Available = true
 
+// OnTiming receives a single compact metadata line (no pixels or window titles)
+// reporting stage latencies in milliseconds for each screenshot reveal.
+var OnTiming func(string)
+
 // All callbacks run on the AppKit main thread. Native views retain no Go pointers.
 var active *editor
 var done func([]byte) bool
 
 // State inspects metadata only. The permission check never requests access.
-func State() (busy bool, pins int, allowed bool) {
+func State() (bool, int, bool) {
 	return active != nil, int(C.fjPinCount()), C.fjAllowed() != 0
+}
+
+// Warmup quietly initializes ScreenCaptureKit's XPC service, display cache,
+// and SF Symbols catalog in the background when permission is already granted.
+func Warmup() {
+	C.fjWarmup()
 }
 
 // Start captures the current display. A nil callback defaults to copying the selection.
@@ -82,6 +93,15 @@ func fjFinish(p unsafe.Pointer, n C.int) C.int {
 
 //export fjInit
 func fjInit(w, h C.int) { active = newEditor(int(w), int(h)) }
+
+//export fjLogTiming
+func fjLogTiming(fast, shareableMs, captureMs, winlistMs, showMs, totalMs C.int) {
+	if OnTiming == nil {
+		return
+	}
+	OnTiming(fmt.Sprintf("fast=%d shareable_ms=%d capture_ms=%d winlist_ms=%d show_ms=%d total_ms=%d",
+		int(fast), int(shareableMs), int(captureMs), int(winlistMs), int(showMs), int(totalMs)))
+}
 
 //export fjWindow
 func fjWindow(x, y, w, h C.int) {
@@ -157,9 +177,20 @@ func fjState() C.FJState {
 	return C.FJState{C.int(e.tool), C.int(e.brush.color), C.int(e.brush.width), flag(e.brush.fill), flag(e.selected >= 0), flag(e.drag != idle), flag(len(e.undo) > 0), flag(len(e.redo) > 0), box(e.area)}
 }
 
+//export fjMarkCount
+func fjMarkCount() C.int {
+	if active == nil {
+		return 0
+	}
+	return C.int(len(active.marks))
+}
+
 //export fjDraw
 func fjDraw(handles C.int) {
 	e := active
+	if e == nil {
+		return
+	}
 	for i, m := range e.marks {
 		path := m.path
 		if m.kind == arrow {

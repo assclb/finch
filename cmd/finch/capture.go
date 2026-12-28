@@ -25,6 +25,10 @@ func (s *shell) startCaptureKeys() {
 	}
 	start(&s.shot, "screenshot-shortcut", desktop.DefaultShotShortcut, "Ctrl+Alt+A", false)
 	start(&s.ocr, "ocr-shortcut", desktop.DefaultOCRShortcut, "", true)
+	screenshot.OnTiming = func(report string) {
+		_ = s.appendConnectionLog("screenshot " + report)
+	}
+	screenshot.Warmup()
 }
 
 func (s *shell) wireCapture(app *desktop.App) {
