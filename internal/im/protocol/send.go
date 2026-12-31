@@ -104,7 +104,20 @@ func (c *Client) Recall(ctx context.Context, m im.Message) error {
 	if m.Removed || m.ID == "" || strings.HasPrefix(m.ID, "-") {
 		return errors.New("invalid recall target")
 	}
-	return c.call(ctx, RecallMessage, &pb.RecallRequest{Id: m.ID}, &pb.RecallResponse{})
+	rawReq, err := proto.Marshal(&pb.RecallRequest{Id: m.ID})
+	if err != nil {
+		return err
+	}
+	// Feishu Web Gateway acknowledges RecallMessage (cmd=9) with ackCommand (1).
+	payload, _, err := c.callRaw(ctx, RecallMessage, rawReq, true)
+	if err != nil {
+		return err
+	}
+	var resp pb.RecallResponse
+	if len(payload) > 0 && decode.Unmarshal(payload, &resp) != nil {
+		return ErrPacket
+	}
+	return nil
 }
 
 func encodeBody(req *pb.Send, d Draft) error {

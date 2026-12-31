@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"strings"
@@ -128,11 +129,24 @@ func (c *Client) ForwardWithKeys(ctx context.Context, to Chat, ids []string, mer
 	if merge {
 		key := keys[0]
 		req := &pb.Merge{Ids: ids, Chats: chats, Cids: map[string]string{target: key}, Kind: 1, Locale: "zh_CN"}
-		var r pb.MergeReceipt
-		if err := c.call(ctx, PutMerge, req, &r); err != nil {
+		rawReq, err := proto.Marshal(req)
+		if err != nil {
 			return nil, err
 		}
+		// Feishu Web Gateway acknowledges PutMerge (cmd=1201) with ackCommand (1)
+		// carrying the serialized MergeForwardMessagesResponse payload.
+		payload, _, err := c.callRaw(ctx, PutMerge, rawReq, true)
+		if err != nil {
+			return nil, err
+		}
+		var r pb.MergeReceipt
+		if len(payload) == 0 || decode.Unmarshal(payload, &r) != nil {
+			return nil, ErrPacket
+		}
 		if _, failed := r.Failures[target]; failed {
+			return nil, ErrPacket
+		}
+		if _, failed := r.Failures[key]; failed {
 			return nil, ErrPacket
 		}
 		id, err := forwardID(target, key, r.Messages, r.Threads)
@@ -145,9 +159,19 @@ func (c *Client) ForwardWithKeys(ctx context.Context, to Chat, ids []string, mer
 	for i, src := range ids {
 		key := keys[i]
 		req := &pb.Transmit{Chats: chats, Id: src, Cids: map[string]string{target: key}}
-		var r pb.TransmitReceipt
-		if err := c.call(ctx, PutTransmit, req, &r); err != nil {
+		rawReq, err := proto.Marshal(req)
+		if err != nil {
 			return sent, err
+		}
+		// Feishu Web Gateway acknowledges PutTransmit (cmd=51) with ackCommand (1)
+		// carrying the serialized TransmitResponse payload.
+		payload, _, err := c.callRaw(ctx, PutTransmit, rawReq, true)
+		if err != nil {
+			return sent, err
+		}
+		var r pb.TransmitReceipt
+		if len(payload) == 0 || decode.Unmarshal(payload, &r) != nil {
+			return sent, ErrPacket
 		}
 		id, err := forwardID(target, key, r.Messages, r.Threads)
 		if err != nil {
@@ -158,20 +182,60 @@ func (c *Client) ForwardWithKeys(ctx context.Context, to Chat, ids []string, mer
 	return sent, nil
 }
 
+func messageChatID(m *pb.Message) string {
+	if m == nil {
+		return ""
+	}
+	return cmp.Or(m.Chat, m.Channel)
+}
+
 func forwardID(target, key string, messages map[string]*pb.Message, threads map[string]*pb.ThreadReceipt) (string, error) {
 	m := messages[target]
+	if m == nil {
+		// Real gateway responses may key messages by new message_id or client CID
+		// rather than chat_id. Match by target chat/channel or client CID safely,
+		// or accept the sole unambiguous valid receipt when chat/cid are omitted.
+		var single *pb.Message
+		for _, cand := range messages {
+			if cand == nil {
+				continue
+			}
+			chatID := messageChatID(cand)
+			if chatID != "" && chatID != target {
+				continue
+			}
+			if cand.Cid != "" && cand.Cid != key {
+				continue
+			}
+			if chatID == target || cand.Cid == key {
+				m = cand
+				break
+			}
+			if len(messages) == 1 && validID(cand.Id) {
+				single = cand
+			}
+		}
+		if m == nil {
+			m = single
+		}
+	}
 	if m == nil {
 		for _, t := range threads {
 			if t.GetFailed() || t.GetMessage() == nil || t.Chat != "" && t.Chat != target || t.Cid != "" && t.Cid != key {
 				continue
 			}
-			if t.Chat == target || t.Message.Chat == target || t.Cid == key {
+			msgChat := messageChatID(t.Message)
+			if t.Chat == target || msgChat == target || t.Cid == key || t.Message.Cid == key {
 				m = t.Message
 				break
 			}
 		}
 	}
-	if m == nil || !validID(m.Id) || m.Chat != "" && m.Chat != target || m.Cid != "" && m.Cid != key {
+	if m == nil {
+		return "", ErrPacket
+	}
+	msgChat := messageChatID(m)
+	if !validID(m.Id) || msgChat != "" && msgChat != target || m.Cid != "" && m.Cid != key {
 		return "", ErrPacket
 	}
 	return m.Id, nil

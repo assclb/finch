@@ -167,6 +167,21 @@ func decodeTranscriptDepth(raw []byte, depth int) im.Message {
 				}
 			} else {
 				m.Content, m.Fragments = displayBody(m.Type, entry.Body)
+				if m.Type == im.CardMessage {
+					extra := decodeCardExtras(entry.Body)
+					if extra.card != nil && (len(extra.card.Blocks) > 0 || extra.card.Title != "") {
+						if plain := extra.card.PlainText(); plain != "" {
+							m.Content = plain
+							if extra.card.Title != "" && strings.HasPrefix(plain, extra.card.Title) {
+								m.Fragments = []im.Fragment{{Heading: true, Start: 0, End: len(extra.card.Title)}}
+							} else {
+								m.Fragments = nil
+							}
+						}
+					} else if m.Content == "[卡片]" && (extra.title != "" || extra.body != "") {
+						m.Content, m.Fragments = formatJSONCardDisplay(extra.title, extra.body)
+					}
+				}
 				m.Attachment = attachment(m.Type, entry.Body)
 				switch m.Type {
 				case im.ShareGroupMessage:

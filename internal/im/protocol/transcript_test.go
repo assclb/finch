@@ -86,3 +86,29 @@ func TestTranscriptResolvesChattersP2PTitleAndMedia(t *testing.T) {
 		t.Fatalf("expected preserved image attachment, got %+v", msg.Record[1].Attachment)
 	}
 }
+
+func TestTranscriptDecodesJSONCardContent(t *testing.T) {
+	// Feishu JSON card message carries json_card payload in field 20 of CardContent.
+	var cardBody []byte
+	cardJSON := `{"header":{"title":{"tag":"plain_text","content":"发布告警"}},"elements":[{"tag":"markdown","content":"订单服务 P99 延迟升高"}]}`
+	cardBody = protowire.AppendTag(cardBody, 20, protowire.BytesType)
+	cardBody = protowire.AppendString(cardBody, cardJSON)
+
+	raw := pack(t, &pb.Transcript{
+		Name: "告警群",
+		Messages: []*pb.Message{
+			{Kind: im.CardMessage, Sender: "告警机器人", Created: 300, Body: cardBody},
+		},
+	})
+	msg, err := message(&pb.Message{Chat: "c1", Id: "mf-card", Kind: im.TranscriptMessage, Body: raw}, Chat{ID: "c1", Type: im.Group})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msg.Record) != 1 {
+		t.Fatalf("expected 1 record line, got %d", len(msg.Record))
+	}
+	_, body := msg.Record[0].Split(msg.Content)
+	if !strings.Contains(body, "发布告警") || !strings.Contains(body, "订单服务 P99 延迟升高") {
+		t.Fatalf("expected JSON card title and body decoded in transcript, got %q", body)
+	}
+}

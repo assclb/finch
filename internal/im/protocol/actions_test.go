@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"finch/internal/im"
 	"finch/internal/im/protocol/pb"
 	"google.golang.org/protobuf/proto"
 )
@@ -80,6 +81,137 @@ func TestReadThroughAcceptsAckResponse(t *testing.T) {
 	if err != nil || rem != 0 {
 		t.Fatalf("ReadThrough with ACK failed: rem=%d err=%v", rem, err)
 	}
+}
+
+func TestForwardAndRecallAcceptAckResponses(t *testing.T) {
+	t.Run("transmit ack keyed by message id and channel", func(t *testing.T) {
+		c := New(Account{ID: "me", CanSend: true}, func(_ context.Context, raw []byte) ([]byte, error) {
+			var p pb.Packet
+			if err := proto.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.Command != PutTransmit {
+				t.Fatalf("cmd = %d, want %d", p.Command, PutTransmit)
+			}
+			var req pb.Transmit
+			if err := proto.Unmarshal(p.Payload, &req); err != nil {
+				t.Fatal(err)
+			}
+			p.Command = ackCommand
+			p.Payload = pack(t, &pb.TransmitReceipt{
+				Messages: map[string]*pb.Message{
+					"new-msg-1": {Id: "new-msg-1", Channel: "c", Cid: req.Cids["c"]},
+				},
+			})
+			return pack(t, &p), nil
+		})
+		ids, err := c.ForwardWithKeys(t.Context(), Chat{ID: "c", SelfID: "me"}, []string{"src-1"}, false, []string{"cid-1"})
+		if err != nil || len(ids) != 1 || ids[0] != "new-msg-1" {
+			t.Fatalf("ForwardWithKeys transmit ACK = (%v, %v)", ids, err)
+		}
+	})
+
+	t.Run("merge ack keyed by message id and thread channel", func(t *testing.T) {
+		c := New(Account{ID: "me", CanSend: true}, func(_ context.Context, raw []byte) ([]byte, error) {
+			var p pb.Packet
+			if err := proto.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.Command != PutMerge {
+				t.Fatalf("cmd = %d, want %d", p.Command, PutMerge)
+			}
+			var req pb.Merge
+			if err := proto.Unmarshal(p.Payload, &req); err != nil {
+				t.Fatal(err)
+			}
+			p.Command = ackCommand
+			p.Payload = pack(t, &pb.MergeReceipt{
+				Threads: map[string]*pb.ThreadReceipt{
+					"thread-1": {Message: &pb.Message{Id: "merged-99", Channel: "c", Cid: req.Cids["c"]}},
+				},
+			})
+			return pack(t, &p), nil
+		})
+		ids, err := c.ForwardWithKeys(t.Context(), Chat{ID: "c", SelfID: "me"}, []string{"s1", "s2"}, true, []string{"cid-m"})
+		if err != nil || len(ids) != 1 || ids[0] != "merged-99" {
+			t.Fatalf("ForwardWithKeys merge ACK = (%v, %v)", ids, err)
+		}
+	})
+
+	t.Run("empty forward ack is rejected", func(t *testing.T) {
+		c := New(Account{ID: "me", CanSend: true}, func(_ context.Context, raw []byte) ([]byte, error) {
+			var p pb.Packet
+			if err := proto.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			p.Command = ackCommand
+			p.Payload = nil
+			return pack(t, &p), nil
+		})
+		if _, err := c.ForwardWithKeys(t.Context(), Chat{ID: "c", SelfID: "me"}, []string{"s1"}, false, []string{"cid-1"}); !errors.Is(err, ErrPacket) {
+			t.Fatalf("empty transmit ACK err = %v, want ErrPacket", err)
+		}
+		if _, err := c.ForwardWithKeys(t.Context(), Chat{ID: "c", SelfID: "me"}, []string{"s1", "s2"}, true, []string{"cid-m"}); !errors.Is(err, ErrPacket) {
+			t.Fatalf("empty merge ACK err = %v, want ErrPacket", err)
+		}
+	})
+
+	t.Run("mismatched message in forward ack is rejected", func(t *testing.T) {
+		c := New(Account{ID: "me", CanSend: true}, func(_ context.Context, raw []byte) ([]byte, error) {
+			var p pb.Packet
+			if err := proto.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			p.Command = ackCommand
+			p.Payload = pack(t, &pb.TransmitReceipt{
+				Messages: map[string]*pb.Message{
+					"other-msg": {Id: "other-msg", Chat: "other-chat", Cid: "cid-1"},
+				},
+			})
+			return pack(t, &p), nil
+		})
+		if _, err := c.ForwardWithKeys(t.Context(), Chat{ID: "c", SelfID: "me"}, []string{"s1"}, false, []string{"cid-1"}); !errors.Is(err, ErrPacket) {
+			t.Fatalf("mismatched chat err = %v, want ErrPacket", err)
+		}
+	})
+
+	t.Run("sole unambiguous message receipt without chat or cid", func(t *testing.T) {
+		c := New(Account{ID: "me", CanSend: true}, func(_ context.Context, raw []byte) ([]byte, error) {
+			var p pb.Packet
+			if err := proto.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			p.Command = ackCommand
+			p.Payload = pack(t, &pb.TransmitReceipt{
+				Messages: map[string]*pb.Message{
+					"758000111": {Id: "758000111"},
+				},
+			})
+			return pack(t, &p), nil
+		})
+		ids, err := c.ForwardWithKeys(t.Context(), Chat{ID: "c", SelfID: "me"}, []string{"src-1"}, false, []string{"cid-1"})
+		if err != nil || len(ids) != 1 || ids[0] != "758000111" {
+			t.Fatalf("sole unambiguous receipt = (%v, %v)", ids, err)
+		}
+	})
+
+	t.Run("recall accepts ack response", func(t *testing.T) {
+		c := New(Account{ID: "me", CanSend: true}, func(_ context.Context, raw []byte) ([]byte, error) {
+			var p pb.Packet
+			if err := proto.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.Command != RecallMessage {
+				t.Fatalf("cmd = %d, want %d", p.Command, RecallMessage)
+			}
+			p.Command = ackCommand
+			p.Payload = pack(t, &pb.RecallResponse{Message: "ok"})
+			return pack(t, &p), nil
+		})
+		if err := c.Recall(t.Context(), im.Message{ID: "m1", From: "me", Direction: "out"}); err != nil {
+			t.Fatalf("Recall with ACK failed: %v", err)
+		}
+	})
 }
 func TestFoldedChat(t *testing.T) {
 	c := New(Account{ID: "me"}, func(_ context.Context, raw []byte) ([]byte, error) {
