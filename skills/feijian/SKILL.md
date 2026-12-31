@@ -1,14 +1,15 @@
 ---
 name: feijian
-description: 通过本机 `feijian` CLI 只读查询飞简（Finch）桌面端实时焦点（会话/话题/未读/缓存消息/联系人/消息内文档链接），以及免 OpenAPI 权限审批地只读盘点与检索当前账号可见的飞书云盘、个人文档库、团队知识库清单及直达链接。当用户提到“看下我飞简里开的这个群/话题”“总结当前飞简聊天”“查下飞简未读”“搜一下飞简里的聊天记录”“查下我/某同事下面有哪些飞书文档或知识库”“找一下某篇飞书文档链接”时优先使用。严格只读，不发消息、不改文档、不改草稿、不标已读、不切换窗口；需要精读或编辑文档/多维表/电子表格正文时，拿到链接后交棒给 `lark-doc` / `lark-base` / `lark-sheets`。
+description: 通过本机 `feijian` CLI 只读查询飞简（Finch）桌面端实时焦点（会话/话题/未读/缓存消息/联系人/消息内文档链接与外链）、免 OpenAPI 权限审批盘点可见的飞书云盘与团队知识库清单，以及在用户明确要求时管理与调试本机通用消息触发器（`feijian trigger`：监听某人私聊、某群 @我、机器人卡片推送等场景自动调用任意命令或 Webhook）。当用户提到“看下我飞简里开的这个群/话题”“总结当前飞简聊天”“查下飞简未读”“搜一下飞简里的聊天记录”“查下我/某同事下面有哪些飞书文档或知识库”“找一下某篇飞书文档链接”“帮我配个飞简触发器/监听某机器人或群推送”时优先使用。聊天与云盘查询严格只读，不向飞书发消息、不改文档、不改草稿、不标已读、不切换窗口；需要精读或编辑文档/多维表/电子表格正文时，拿到链接后交棒给 `lark-doc` / `lark-base` / `lark-sheets`。
 ---
 
-# 飞简（Finch）只读查询与文档发现 Skill
+# 飞简（Finch）CLI、文档发现与本机触发器 Skill
 
-通过 `feijian` CLI 提供两类严格只读能力（统一输出 JSON，零副作用）：
+通过 `feijian` CLI 提供三类能力（统一输出 JSON）：
 
-1. **本机聊天上下文**（`scope=desktop` / `local_cache`）：读取运行中的飞简桌面端实时焦点、未读会话、本机缓存消息、话题、联系人 UID 以及消息内嵌的飞书文档链接（`doc_links`）。
-2. **云盘与知识库发现**（`scope=cloud_readonly`）：复用飞简本机登录态，**免开放平台权限审批**盘点「我的空间」、共享给我、星标/最近、个人「我的文档库」及全部可见团队知识库，输出完整目录清单、统计与飞书原链接（飞简桌面端未打开也能运行）。
+1. **本机聊天上下文**（`scope=desktop` / `local_cache`，严格只读）：读取运行中的飞简桌面端实时焦点、未读会话、本机缓存消息、话题、联系人 UID、消息内嵌的飞书文档链接（`doc_links`）与卡片/正文外链（`links`）。
+2. **云盘与知识库发现**（`scope=cloud_readonly`，严格只读）：复用飞简本机登录态，**免开放平台权限审批**盘点「我的空间」、共享给我、星标/最近、个人「我的文档库」及全部可见团队知识库，输出完整目录清单、统计与飞书原链接（飞简桌面端未打开也能运行）。
+3. **本机消息触发器管理**（`scope=local_config`，仅在用户明确要求时写入）：读写本机 `~/Library/Application Support/Finch/triggers.json`（`0600` 权限，仅存本机，不随安装包分享），配置通用的「监听条件 → 执行命令 / Webhook」规则，并通过 `feijian trigger test` 用历史消息或 `--mock-text` 先干跑验证。
 
 ## 与 `lark-*` 系列 Skill 的分工
 
@@ -70,6 +71,38 @@ feijian docs search "架构" --owner "陈伟佳" --type docx --limit 20
 feijian wiki tree "客户端" --owner "陈伟佳" --stats
 ```
 
+### 4. 配置与调试本机消息触发器（仅在用户明确要求时操作）
+
+标准四步法（先查真实 ID → 写规则并热重载 → 干跑验证 → 经用户确认再实跑）：
+
+```bash
+# 1. 先查目标会话或联系人真实 ID（也可用 feijian messages 看卡片正文与 links 结构）
+feijian chats --limit 50
+feijian people "目标姓名"
+
+# 2. 写入通用规则（--exec 之后全部参数按 argv 数组原样透传，不经 shell 拼接）
+# 可用模板变量：{{content}} {{chat_id}} {{chat_name}} {{sender_id}} {{sender_name}}
+#              {{msg_id}} {{msg_type}} {{links.0}} {{links}} {{match.1}}
+feijian trigger add \
+  --id my-rule \
+  --name "规则名称" \
+  --chat "<chat_id>" \
+  --contains "关键词" \
+  --regex '#(\d+)' \
+  --dedup 'item-{{match.1}}' \
+  --exec <可执行命令> <参数1> '<带模板变量的参数>'
+
+# 3. 优先 dry-run 验证命中、去重键与参数展开（不会真实执行动作）
+feijian trigger test my-rule --chat "<chat_id>" --msg "<message_id>"
+# 若目标消息不在本地缓存，可用 --mock-text 零成本模拟：
+feijian trigger test my-rule --chat "<chat_id>" --mock-bot --mock-direct --mock-text "模拟正文 #42"
+
+# 4. 确认展开结果无误且用户同意后，加 --run 端到端实跑一次；随时查日志与开关
+feijian trigger test my-rule --chat "<chat_id>" --msg "<message_id>" --run
+feijian trigger list
+feijian trigger logs --limit 10
+```
+
 ## 命令速查
 
 ### 本机聊天与焦点（需飞简运行中）
@@ -84,7 +117,19 @@ feijian wiki tree "客户端" --owner "陈伟佳" --stats
 | `feijian messages` | 指定会话的本地缓存消息（每条附带 `doc_links`） | `--chat <id>`、`--limit`、`--cursor` |
 | `feijian thread` | 话题原文及已缓存回复（附带 `doc_links`） | `[root_or_reply_id]`、`--chat`、`--limit`、`--cursor` |
 | `feijian search "<词>"` | 跨已加载会话检索本地缓存消息 | `--limit 1..100`、`--cursor` |
-| `feijian inspect <id>` | 单条消息正文、引用、附件摘要、回执数与 `doc_links` | `--chat <id>` |
+| `feijian inspect <id>` | 单条消息正文、引用、附件摘要、回执数、`doc_links` 与 `links` | `--chat <id>` |
+| `feijian watch` | 实时订阅入站消息 NDJSON 事件流 | `--chat <id>`、`--at-me`、`--ignore-muted` |
+
+### 本机消息触发器（与飞简偏好设置双向热同步）
+
+| 命令 | 用途 | 关键参数 |
+| --- | --- | --- |
+| `feijian trigger list` | 列出全部规则、总开关与最近执行状态 | 无 |
+| `feijian trigger logs` | 查看最近触发执行日志 | `--limit 1..100` |
+| `feijian trigger add` | 新增或覆盖规则并热重载飞简 | `--id`、`--name`、`--chat`、`--sender-name`、`--direct\|--group`、`--at-me`、`--bot`、`--msg-type`、`--contains`、`--regex`、`--dedup`、`--cooldown`、`--exec ... \| --webhook URL` |
+| `feijian trigger enable\|disable\|rm <id>` | 启停或删除单条规则 | `<rule_id>` |
+| `feijian trigger on\|off` | 切换触发器总开关 | 无 |
+| `feijian trigger test <id>` | 用真实消息或模拟文本干跑/实跑规则 | `--msg <id> [--chat <id>]` 或 `--mock-text <正文> [--mock-bot] [--mock-direct] [--mock-at-me] [--mock-link URL]`，加 `--run` 实跑 |
 
 ### 云盘与知识库发现（复用本机登录态，飞简未打开也可用）
 
@@ -97,7 +142,8 @@ feijian wiki tree "客户端" --owner "陈伟佳" --stats
 
 ## 返回口径与边界
 
-- **严格只读**：绝不触发发送消息、修改草稿、标记已读、改文档或切窗。
+- **查询严格只读**：聊天与云盘查询命令绝不向飞书发送消息、修改草稿、标记已读、改文档或切窗。
+- **触发器写入边界**：`feijian trigger add/enable/disable/rm/on/off` 仅修改本机 `triggers.json`，`feijian trigger test --run` 会真实执行规则动作——两者都必须由用户明确要求或确认后再执行；调试一律先走默认 dry-run。
 - **搜索上限防误判**：飞书云端检索接口单次上限为 200 条；当 `docs search` 返回 `capped: true` 时，**严禁向用户宣称总数就是 200**，应如实说明命中上限并改用 `docs list --recursive` / `wiki tree` 精确盘点。
 - **权限边界**：`docs` / `wiki` 严格受飞书服务端 ACL 限制，查同事文档仅包含当前账号有权查看的文档，**绝不宣称能查他人私密文档**。
 - **凭据安全**：严禁读取、打印或外传 `credentials.json` 中的任何 Cookie 或 CSRF 凭据。

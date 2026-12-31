@@ -2,10 +2,11 @@
 
 ## 核心结论
 
-`feijian` 提供两类**严格只读**的 JSON 查询能力，不发消息、不改文档、不标已读、不切换窗口：
+`feijian` 提供三类面向本地与云端的能力（统一输出 JSON）：
 
-- **本机聊天与焦点（`scope=desktop` / `local_cache`）**：连接运行中的飞简桌面端，查询当前打开的会话/话题、未读列表、本地缓存消息、联系人 UID 以及消息里包含的飞书文档链接（`doc_links`）。
-- **云盘与知识库清单（`scope=cloud_readonly`）**：复用飞简已保存的本机飞书登录态，只读盘点当前账号可见的云盘目录、个人文档库、团队知识库并输出飞书直达链接（飞简桌面端未打开也可使用；不包含文档正文解析，拿到链接后可配合 `lark-cli` 精读或编辑）。
+- **本机聊天与焦点（`scope=desktop` / `local_cache`，严格只读）**：连接运行中的飞简桌面端，查询当前打开的会话/话题、未读列表、本地缓存消息、联系人 UID、消息内飞书文档链接（`doc_links`）与全部外链（`links`），以及实时订阅入站消息流（`watch`）。
+- **本机消息触发器（`scope=local_config`）**：基于本机 `~/Library/Application Support/Finch/triggers.json` 配置通用「监听条件 → 执行命令 / Webhook」规则，与飞简 `⌘,` 偏好设置实时双向同步；规则仅存本机（`0600` 权限），不随安装包分享。
+- **云盘与知识库清单（`scope=cloud_readonly`，严格只读）**：复用飞简已保存的本机飞书登录态，只读盘点当前账号可见的云盘目录、个人文档库、团队知识库并输出飞书直达链接（飞简桌面端未打开也可使用；不包含文档正文解析，拿到链接后可配合 `lark-cli` 精读或编辑）。
 
 ## 常用命令
 
@@ -21,7 +22,59 @@
 | `feijian messages --limit 10` | 查看当前会话最近 10 条本地缓存消息（每条附带 `doc_links`） |
 | `feijian thread` | 查看当前话题原文与已缓存回复（每条附带 `doc_links`） |
 | `feijian search "关键词"` | 检索本地已缓存消息并输出摘要 |
-| `feijian inspect 消息ID --chat 会话ID` | 查看单条消息的引用关系、回执计数、附件摘要及 `doc_links` |
+| `feijian inspect 消息ID --chat 会话ID` | 查看单条消息的引用关系、回执计数、附件摘要、`doc_links` 及按钮/正文 `links` |
+| `feijian watch [--chat ID] [--at-me] [--ignore-muted]` | 实时订阅入站消息事件流（NDJSON），供脚本或外部工具消费 |
+
+### 本机消息触发器（规则仅存本机，与飞简设置实时同步）
+
+| 命令 | 说明 |
+| --- | --- |
+| `feijian trigger list` | 列出全部规则、总开关状态及每条规则最近执行结果 |
+| `feijian trigger logs [--limit 20]` | 查看最近触发执行日志（耗时、输出摘要、错误信息） |
+| `feijian trigger add --name 名称 [条件...] (--exec ... \| --webhook URL)` | 新增或覆盖（传 `--id`）一条触发规则并热重载飞简 |
+| `feijian trigger enable\|disable\|rm <id>` | 启用、停用或删除指定规则并热重载飞简 |
+| `feijian trigger on\|off` | 开启或关闭全局触发器总开关 |
+| `feijian trigger test <id> --msg ID [--chat ID] [--run]` | 用本地缓存的真实历史消息试跑规则（默认 dry-run） |
+| `feijian trigger test <id> --mock-text "正文" [mock选项...] [--run]` | 构造模拟消息零成本试跑规则，验证正则与参数展开 |
+
+#### 常用触发条件与动作示例
+
+触发器采用「条件（`when`）→ 防重/冷却（`guard`）→ 动作（`do`）」三段式解耦设计，飞简不内置任何特定业务。常用条件标志：`--chat`、`--chat-name`、`--sender`、`--sender-name`、`--direct`、`--group`、`--at-me`、`--bot`、`--msg-type`（如 `14` 为卡片）、`--contains`、`--regex`、`--ignore-muted`、`--dedup`、`--dedup-ttl`、`--cooldown`。
+
+动作参数支持模板变量：`{{content}}`、`{{chat_id}}`、`{{chat_name}}`、`{{sender_id}}`、`{{sender_name}}`、`{{msg_id}}`、`{{msg_type}}`、`{{links.0}}`、`{{links}}`、`{{match.1}}`；同时 `exec` 动作会将完整事件 JSON 通过 `stdin` 传给子进程，参数以数组直传（不经 `sh -c` 拼接，避免命令注入）。
+
+```sh
+# 1. 监听某机器人卡片推送，提取编号并调用本机任意 CLI / Agent 处理
+feijian trigger add \
+  --id bot-card-handler \
+  --name "机器人卡片 → 自动处理" \
+  --chat "<robot_chat_id>" \
+  --bot --msg-type 14 \
+  --contains "指派" \
+  --regex '#(\d+)' \
+  --dedup 'item-{{match.1}}' \
+  --exec your-cli --id '{{match.1}}' --url '{{links.0}}' --text '{{content}}'
+
+# 2. 监听特定联系人私聊，弹出 macOS 原生强提醒（零外部依赖）
+feijian trigger add \
+  --id vip-dm-alert \
+  --name "重要私聊强提醒" \
+  --sender-name "张三" --direct \
+  --exec osascript -e 'display notification "{{content}}" with title "飞简 · {{sender_name}}"'
+
+# 3. 监听指定群 @我，将标准事件 JSON POST 到自定义 Webhook
+feijian trigger add \
+  --id group-atme-hook \
+  --name "群 @我 推送 Webhook" \
+  --chat "<group_chat_id>" --group --at-me \
+  --webhook "https://example.com/feijian-hook"
+
+# 4. 调试验证：先用 --mock-text 干跑看命中与展开结果，确认无误再加 --run 实跑
+feijian trigger test bot-card-handler \
+  --chat "<robot_chat_id>" --mock-bot --mock-direct --mock-type 14 \
+  --mock-link "https://example.com/item/42" \
+  --mock-text "任务指派：请处理 #42"
+```
 
 ### 云盘与知识库只读清单（飞简未打开也可用）
 
@@ -51,7 +104,7 @@ feijian wiki tree "探域智能体" --owner "陈伟佳" --stats
 ## 返回格式与范围说明
 
 - 所有命令统一输出 JSON：成功返回 `ok: true` 与 `data`，失败返回 `ok: false`、`code` 与 `error`；退出码 `0` 表示成功，`1` 表示不可用或查询失败，`2` 表示参数错误。
-- `scope` 取值：`desktop`（桌面实时焦点）、`local_cache`（本机缓存）、`cloud_readonly`（云盘/知识库只读查询）。
+- `scope` 取值：`desktop`（桌面实时焦点）、`local_cache`（本机缓存）、`local_config`（本机触发器配置与日志）、`cloud_readonly`（云盘/知识库只读查询）。
 - 飞书云端检索接口单次最多返回 200 条结果；`docs search` 命中该上限时会显式标记 `capped: true`。全量计数请使用 `docs list --recursive` 或 `wiki tree`。
 - 权限边界与官方飞书完全一致，所有云端接口受飞书服务端 ACL 约束，仅返回当前登录账号有权查看的文档。
 

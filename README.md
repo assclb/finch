@@ -29,6 +29,7 @@
 - **本地 OCR 提取文字**：全局 `⌃⌥T` 框选或看图窗内一键识别中英文文字，纯本机完成。
 - **看图与文件快看**：图片预览支持 90° 旋转、缩放重置与独立悬浮窗；文件支持默认应用打开、Finder 定位与空格 QuickLook；语音支持内联播放与转文字展示。
 - **桌面集成**：全局 `⌘⇧W` 秒呼秒隐、后台常驻、系统通知预览开关、跟随 macOS 深浅色外观、多账号独立切换。
+- **本机消息触发器**：内置解耦的事件路由引擎（规则仅存本机 `triggers.json`，不随安装包分享），支持按会话、人物、私聊/群聊、`@我`、机器人卡片与关键词/正则触发任意本机命令或 Webhook，偏好设置与 `feijian trigger` CLI 实时同步。
 
 ---
 
@@ -75,16 +76,17 @@ CGO_ENABLED=1 go run github.com/egoist/mygo/cmd/mygo@v0.10.0 build -skip-dmg
 
 构建产物位于 `bin/darwin-arm64/飞简.app`（其他机器如需临时自测，可在命令后追加 `-sign -`）。
 
-### 本机只读 CLI 与配套 Agent Skill
+### 本机 CLI、消息触发器与配套 Agent Skill
 
 ```sh
 CGO_ENABLED=1 go build -o ~/.local/bin/feijian ./cmd/feijian
 feijian status
 feijian context
 feijian messages --limit 10
+feijian trigger list
 ```
 
-仓库内置了标准 Agent Skill（[skills/feijian/SKILL.md](skills/feijian/SKILL.md)），兼容 Claude Code、Codex、Cursor、Antigravity 等工具，挂入对应 skills 目录即可让 AI 助手直接跟随你当前打开的群聊与话题。详见 [本机 CLI 使用说明](docs/cli.md)。
+仓库内置了标准 Agent Skill（[skills/feijian/SKILL.md](skills/feijian/SKILL.md)），兼容 Claude Code、Codex、Cursor、Antigravity 等工具，挂入对应 skills 目录即可让 AI 助手直接跟随你当前打开的群聊与话题，或按需帮你配置并调试 `feijian trigger` 自动化规则。详见 [本机 CLI 与触发器说明](docs/cli.md)。
 
 ### 运行测试
 
