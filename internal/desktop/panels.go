@@ -11,7 +11,7 @@ func (a *App) selectPanel(name string) {
 	if name != "" {
 		a.input.dismissPicker()
 	}
-	if a.pane.name == "转发" && (!a.selection.multi || a.pane.forward != nil && len(a.pane.forward.keys) > 0) {
+	if a.pane.name == "转发" && (!a.selection.multi || a.pane.forward != nil && a.pane.forward.attempted()) {
 		a.selection.clear()
 	}
 	if a.pane.name == "话题" {
@@ -131,17 +131,25 @@ func (a *App) panelView(c *ui.Context) {
 			count := 0
 			if name == "转发" {
 				seenChat := map[string]bool{}
+				seenPeer := map[string]bool{}
 				for _, chat := range a.chats {
-					if isThreadFeedID(chat.ID) || !a.writable(chat.ID) || !contains(a.people[chat.ID].name+" "+chat.Name, a.pane.query) {
+					if isThreadFeedID(chat.ID) || !a.writable(chat.ID) {
 						continue
 					}
 					seenChat[chat.ID] = true
-					count++
-					chatName := a.people[chat.ID].name
-					if chatName == "" {
-						chatName = chat.Name
+					if uid, _, _ := a.directChatPeer(chat.ID); uid != "" {
+						seenPeer[uid] = true
 					}
-					target := forwardTarget{chatID: chat.ID, name: chatName}
+					p := a.people[chat.ID]
+					chatName := chat.Name
+					if p != nil && p.name != "" {
+						chatName = p.name
+					}
+					if !contains(chatName+" "+chat.Name, a.pane.query) {
+						continue
+					}
+					count++
+					target := forwardTarget{chatID: chat.ID, name: chatName, chatType: chat.Type}
 					checked := a.hasForwardTarget(target.key())
 					ui.Row(c.Key("fwd-row-"+chat.ID)).Height(50).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
 						ckIcon := "circle"
@@ -171,6 +179,16 @@ func (a *App) panelView(c *ui.Context) {
 				if a.live != nil && strings.TrimSpace(a.pane.query) != "" {
 					if a.pane.forwardSearch.loading {
 						ui.Text(c, "正在搜索更多联系人与群聊…").FontSize(12).TextColor(pal.muted).Padding(4, 10)
+					} else if a.pane.forwardSearch.err != "" {
+						ui.Row(c).AlignItems(ui.Center).Padding(4, 10).Children(func() {
+							ui.Text(c, a.pane.forwardSearch.err).FontSize(12).TextColor(pal.muted)
+							ui.Spacer(c)
+							if action(c, "重试搜索") {
+								a.pane.forwardSearch.lastQuery = ""
+								a.pane.forwardSearch.err = ""
+								a.pane.forwardSearch.due = c.Now()
+							}
+						})
 					}
 					for _, it := range a.pane.forwardSearch.items {
 						var target forwardTarget
@@ -178,9 +196,12 @@ func (a *App) panelView(c *ui.Context) {
 							if seenChat[it.ID] {
 								continue
 							}
-							target = forwardTarget{chatID: it.ID, name: it.Title}
+							target = forwardTarget{chatID: it.ID, name: it.Title, remote: true, chatType: 2}
 						} else {
-							target = forwardTarget{userID: it.ID, name: it.Title}
+							if seenPeer[it.ID] {
+								continue
+							}
+							target = forwardTarget{userID: it.ID, name: it.Title, remote: true, chatType: 1}
 						}
 						if target.name == "" {
 							target.name = it.ID

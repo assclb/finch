@@ -155,8 +155,12 @@ func (a *App) topicMenuFor(c *ui.Context, m im.Message) func(*ui.Menu) {
 }
 
 func (a *App) forwardOne(m im.Message) {
-	a.selection.rows = []im.Message{m}
+	if m.Removed || m.Type == im.SystemMessage {
+		return
+	}
 	a.selectPanel("转发")
+	a.selection.multi = false
+	a.selection.rows = []im.Message{m}
 }
 
 func (a *App) inboxMenu(menu *ui.Menu) {

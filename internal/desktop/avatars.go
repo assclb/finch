@@ -58,6 +58,8 @@ type memberScanKey struct {
 	sidebarCount int
 	readersCount int
 	recordID     string
+	recordDepth  int
+	recordLen    int
 	profileVer   uint64
 }
 
@@ -91,6 +93,8 @@ func (a *App) loadMembers() {
 		sidebarCount: len(a.sidebar.senders),
 		readersCount: len(a.pane.details.visible()),
 		recordID:     a.pane.record.msg.ID,
+		recordDepth:  len(a.pane.record.stack),
+		recordLen:    len(a.pane.record.msg.Record),
 		profileVer:   cache.version,
 	}
 	if !cache.refreshIncomplete && cache.hasLastScan && cache.lastScan == scanKey {
@@ -146,18 +150,22 @@ func (a *App) loadMembers() {
 			add(parent.From)
 		}
 	}
-	addRecordSenders := func(m im.Message) {
-		if m.Type != im.TranscriptMessage {
+	var addRecordSenders func(m im.Message, depth int)
+	addRecordSenders = func(m im.Message, depth int) {
+		if m.Type != im.TranscriptMessage || depth > 4 {
 			return
 		}
 		for _, line := range m.Record {
 			if line.SenderID != "" {
 				add(line.SenderID)
-				continue
+			} else {
+				raw, _ := line.Split(m.Content)
+				if numericID(raw) {
+					add(raw)
+				}
 			}
-			raw, _ := line.Split(m.Content)
-			if numericID(raw) {
-				add(raw)
+			if line.Nested != nil {
+				addRecordSenders(*line.Nested, depth+1)
 			}
 		}
 	}
@@ -173,11 +181,11 @@ func (a *App) loadMembers() {
 					}
 				}
 			}
-			addRecordSenders(m)
+			addRecordSenders(m, 0)
 		}
 	}
 	if a.pane.name == "聊天记录" {
-		addRecordSenders(a.pane.record.msg)
+		addRecordSenders(a.pane.record.msg, 0)
 	}
 	if a.pane.name == "阅读详情" {
 		for _, id := range a.pane.details.visible() {

@@ -39,7 +39,7 @@ func (a *App) retainChat(id string) error {
 // Only connected-mode snapshots belong to this cache. Drafts and offline
 // originals have independent ownership.
 func (a *App) evictRemoteChat(chat string) {
-	if f := a.live.retryForward; f != nil && f.rows[0].ChatID == chat {
+	if f := a.live.retryForward; f != nil && f.sourceChatID() == chat {
 		a.live.retryForward = nil
 	}
 	for key := range a.live.updates {
@@ -198,7 +198,7 @@ func (a *App) forgetRemoved(rows []im.Message) {
 			a.chat.topNotice.notice = protocol.TopNotice{}
 			a.chat.topNotice.preview = ""
 		}
-		if loading, playing, _ := a.voice.stateFor(key); loading || playing {
+		if a.voice.activeForMessage(key) {
 			a.voice.stop()
 		}
 		if a.live != nil && a.live.retryForward != nil && slices.ContainsFunc(a.live.retryForward.rows, matches) {

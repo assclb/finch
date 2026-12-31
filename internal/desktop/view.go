@@ -128,6 +128,13 @@ func (a *App) View(c *ui.Context) {
 			a.chat.responses.picker = reactionPicker{}
 		case a.pane.name == "个人资料":
 			a.backFromProfile()
+		case a.pane.name == "聊天记录" && len(a.pane.record.stack) > 0:
+			prev := a.pane.record.stack[len(a.pane.record.stack)-1]
+			a.pane.record.stack = a.pane.record.stack[:len(a.pane.record.stack)-1]
+			a.pane.record.msg = prev
+			a.pane.record.hits = nil
+			a.pane.record.list = ui.ListState{}
+			a.pane.query = ""
 		case a.pane.name == "话题" && a.pane.topic.draft != nil && a.pane.topic.draft.mentionOpen:
 			a.pane.topic.draft.dismissMention()
 		case a.pane.name != "":

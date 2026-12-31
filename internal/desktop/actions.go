@@ -88,7 +88,7 @@ func (a *App) bookmark(m im.Message) {
 	}
 }
 func (a *App) toggleSelection(m im.Message) {
-	if m.Removed {
+	if m.Removed || m.Type == im.SystemMessage {
 		return
 	}
 	a.selection.multi = true
@@ -106,16 +106,16 @@ func (a *App) toggleSelection(m im.Message) {
 	}
 }
 
-func (a *App) forwardLocal(dest string, merge bool) error {
-	if a.live != nil || a.people[dest] == nil || len(a.selection.rows) == 0 {
+func (a *App) forwardLocalRows(srcRows []im.Message, dest string, merge bool, comment string) error {
+	if a.live != nil || a.people[dest] == nil || len(srcRows) == 0 {
 		return errors.New("请选择目标会话和消息")
 	}
 	target := a.chatInfo(dest)
 	var ids []string
 	var rows []im.Message
-	for _, src := range a.selection.rows {
+	for _, src := range srcRows {
 		m, err := a.db.Get(src.ChatID, src.ID)
-		if err != nil || m.Removed || m.ChatID != a.selection.rows[0].ChatID {
+		if err != nil || m.Removed || m.ChatID != srcRows[0].ChatID {
 			return errors.New("原消息不可用")
 		}
 		ids = append(ids, m.ID)
@@ -127,15 +127,31 @@ func (a *App) forwardLocal(dest string, merge bool) error {
 	}
 	if merge {
 		rows = []im.Message{im.Transcript(rows[0].ChatName, rows, false)}
-
 	}
+	now := time.Now()
 	for i, m := range rows {
-		rows[i] = im.Message{ID: result[i], ClientID: result[i], ChatID: dest, ChatName: target.Name, ChatType: target.Type, Created: time.Now().Unix(), Scope: "chat", Direction: "out", SenderName: "我", From: preview.SelfID, Type: m.Type, Content: m.Content, Attachment: m.Attachment, Fragments: m.Fragments, Record: m.Record}
+		rows[i] = im.Message{ID: result[i], ClientID: result[i], ChatID: dest, ChatName: target.Name, ChatType: target.Type, Created: now.Unix(), Scope: "chat", Direction: "out", SenderName: "我", From: preview.SelfID, Type: m.Type, Content: m.Content, Attachment: m.Attachment, Fragments: m.Fragments, Record: m.Record}
 	}
 	if _, err = a.db.Save(rows); err != nil {
 		return err
 	}
-	if err = a.refresh(); err != nil {
+	if comment != "" {
+		msg, err := preview.Post(target, protocol.Draft{Key: "local-" + rand.Text(), Text: comment}, now)
+		if err != nil {
+			return err
+		}
+		if _, err = a.db.Save([]im.Message{msg}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) forwardLocal(dest string, merge bool) error {
+	if err := a.forwardLocalRows(a.selection.rows, dest, merge, ""); err != nil {
+		return err
+	}
+	if err := a.refresh(); err != nil {
 		return err
 	}
 	return a.open(dest)

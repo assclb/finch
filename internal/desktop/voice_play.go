@@ -15,10 +15,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type voiceKey struct {
+	Chat string
+	ID   string
+	Att  string
+}
+
+func voiceKeyFor(m im.Message) voiceKey {
+	attKey := ""
+	if m.Attachment != nil {
+		attKey = m.Attachment.Key
+	}
+	return voiceKey{Chat: m.ChatID, ID: m.ID, Att: attKey}
+}
+
 type voicePlayer struct {
 	mu      sync.Mutex
 	gen     uint64
-	key     messageRef
+	key     voiceKey
 	loading bool
 	playing bool
 	cancel  context.CancelFunc
@@ -31,7 +45,7 @@ func (v *voicePlayer) stop() {
 	v.gen++
 	cancel := v.cancel
 	tmp := v.tmpWav
-	v.key = messageRef{}
+	v.key = voiceKey{}
 	v.loading = false
 	v.playing = false
 	v.cancel = nil
@@ -45,7 +59,7 @@ func (v *voicePlayer) stop() {
 	}
 }
 
-func (v *voicePlayer) stateFor(k messageRef) (loading, playing bool, errMsg string) {
+func (v *voicePlayer) stateFor(k voiceKey) (loading, playing bool, errMsg string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.key != k {
@@ -54,11 +68,18 @@ func (v *voicePlayer) stateFor(k messageRef) (loading, playing bool, errMsg stri
 	return v.loading, v.playing, v.errMsg
 }
 
+func (v *voicePlayer) activeForMessage(ref messageRef) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return (v.loading || v.playing) && v.key.Chat == ref.Chat && v.key.ID == ref.ID
+}
+
 func (a *App) toggleVoicePlay(m im.Message) {
 	if m.Attachment == nil {
 		return
 	}
-	k := ref(m)
+	k := voiceKeyFor(m)
+	msgKey := ref(m)
 	loading, playing, _ := a.voice.stateFor(k)
 	if loading || playing {
 		a.voice.stop()
@@ -110,7 +131,7 @@ func (a *App) toggleVoicePlay(m im.Message) {
 		task.stop()
 		return func() {
 			defer cancel()
-			if ctx.Err() != nil || (a.live != nil && (a.live.recalled[k] || (a.active != k.Chat && !slices.Contains(a.live.recent, k.Chat)))) {
+			if ctx.Err() != nil || (a.live != nil && (a.live.recalled[msgKey] || (a.active != k.Chat && !slices.Contains(a.live.recent, k.Chat)))) {
 				if f != nil {
 					f.discard()
 				}
@@ -146,7 +167,7 @@ func (a *App) toggleVoicePlay(m im.Message) {
 	})
 }
 
-func (a *App) startVoiceAsset(k messageRef, f *localAsset) {
+func (a *App) startVoiceAsset(k voiceKey, f *localAsset) {
 	if f == nil {
 		return
 	}
@@ -216,7 +237,7 @@ func (a *App) startVoiceAsset(k messageRef, f *localAsset) {
 			if err != nil && ctx.Err() == nil {
 				a.voice.errMsg = "播放失败"
 			} else {
-				a.voice.key = messageRef{}
+				a.voice.key = voiceKey{}
 			}
 		}
 		a.voice.mu.Unlock()
@@ -241,7 +262,7 @@ func (a *App) voiceBubble(c *ui.Context, m im.Message, bg ui.Color, width float3
 	if att == nil {
 		return
 	}
-	k := ref(m)
+	k := voiceKeyFor(m)
 	loading, playing, errMsg := a.voice.stateFor(k)
 	secs := max(1, (att.Duration+500)/1000)
 	pillW := min(width, float32(132+min(secs, 60)*2))
@@ -250,8 +271,12 @@ func (a *App) voiceBubble(c *ui.Context, m im.Message, bg ui.Color, width float3
 		durLabel = "语音"
 	}
 
-	ui.Column(c.Key("voice-"+m.ID)).MaxWidth(min(width, 360)).Gap(6).Children(func() {
-		b := ui.ButtonBase(c.Key("vbtn-"+m.ID)).Width(pillW).Height(40).Padding(0, 12).Radius(10).
+	uiKey := m.ID
+	if att.Key != "" {
+		uiKey += "-" + att.Key
+	}
+	ui.Column(c.Key("voice-"+uiKey)).MaxWidth(min(width, 360)).Gap(6).Children(func() {
+		b := ui.ButtonBase(c.Key("vbtn-"+uiKey)).Width(pillW).Height(40).Padding(0, 12).Radius(10).
 			Background(bg).AlignItems(ui.Center).Gap(9).Justify(ui.Start).
 			Label("播放语音 " + durLabel).ContextMenu(a.menuFor(c, m))
 		if b.Hovered() {
