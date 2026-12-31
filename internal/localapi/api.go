@@ -27,27 +27,30 @@ type Request struct {
 }
 
 type Event struct {
-	Type       string `json:"type"`
-	Mode       string `json:"mode,omitempty"`
-	ChatID     string `json:"chat_id,omitempty"`
-	ChatName   string `json:"chat_name,omitempty"`
-	ChatType   int    `json:"chat_type,omitempty"`
-	IsDirect   bool   `json:"is_direct,omitempty"`
-	IsSelfChat bool   `json:"is_self_chat,omitempty"`
-	MsgID      string `json:"msg_id,omitempty"`
-	SenderID   string `json:"sender_id,omitempty"`
-	SenderName string `json:"sender_name,omitempty"`
-	Content    string `json:"content,omitempty"`
-	Created    int64  `json:"created,omitempty"`
-	RootID     string `json:"root_id,omitempty"`
-	ParentID   string `json:"parent_id,omitempty"`
-	ThreadID   string `json:"thread_id,omitempty"`
-	ThreadOnly bool   `json:"thread_only,omitempty"`
-	AtMe       bool   `json:"at_me,omitempty"`
-	AtAll      bool   `json:"at_all,omitempty"`
-	FromSelf   bool   `json:"from_self,omitempty"`
-	Muted      bool   `json:"muted,omitempty"`
-	GateOpen   bool   `json:"gate_open,omitempty"`
+	Type        string   `json:"type"`
+	Mode        string   `json:"mode,omitempty"`
+	ChatID      string   `json:"chat_id,omitempty"`
+	ChatName    string   `json:"chat_name,omitempty"`
+	ChatType    int      `json:"chat_type,omitempty"`
+	IsDirect    bool     `json:"is_direct,omitempty"`
+	IsSelfChat  bool     `json:"is_self_chat,omitempty"`
+	MsgID       string   `json:"msg_id,omitempty"`
+	MsgType     int      `json:"msg_type,omitempty"`
+	SenderID    string   `json:"sender_id,omitempty"`
+	SenderName  string   `json:"sender_name,omitempty"`
+	SenderIsBot bool     `json:"sender_is_bot,omitempty"`
+	Content     string   `json:"content,omitempty"`
+	Links       []string `json:"links,omitempty"`
+	Created     int64    `json:"created,omitempty"`
+	RootID      string   `json:"root_id,omitempty"`
+	ParentID    string   `json:"parent_id,omitempty"`
+	ThreadID    string   `json:"thread_id,omitempty"`
+	ThreadOnly  bool     `json:"thread_only,omitempty"`
+	AtMe        bool     `json:"at_me,omitempty"`
+	AtAll       bool     `json:"at_all,omitempty"`
+	FromSelf    bool     `json:"from_self,omitempty"`
+	Muted       bool     `json:"muted,omitempty"`
+	GateOpen    bool     `json:"gate_open,omitempty"`
 }
 
 type Reply struct {
@@ -78,7 +81,7 @@ func (q Request) Validate() error {
 		return fmt.Errorf("参数与命令不匹配")
 	}
 	switch q.Command {
-	case "status", "context", "inspect":
+	case "status", "context", "inspect", "trigger_reload":
 		if q.Limit != 0 || q.Cursor != "" {
 			return fmt.Errorf("该命令不支持分页")
 		}

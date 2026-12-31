@@ -36,6 +36,15 @@ const usage = `飞简 · 只读查询 CLI，结果统一为 JSON
   feijian react --chat ID --id 消息ID --emoji KEY [--remove]
                                          发送受门控的表情回应（需先在飞简偏好设置中开启 AI 值守门控）
 
+本机通用消息触发器（规则仅存本机 triggers.json，与飞简偏好设置实时同步）：
+  feijian trigger list                   查看全部规则及最近执行状态
+  feijian trigger logs [--limit N]       查看最近触发执行日志
+  feijian trigger add --name 名称 [条件...] (--exec 命令 参数... | --webhook URL)
+  feijian trigger enable|disable|rm <id> 启用、停用或删除规则
+  feijian trigger on|off                 开启或关闭全局触发器开关
+  feijian trigger test <id> (--msg ID [--chat ID] | --mock-text 正文 [选项...]) [--run]
+                                         用历史真实消息或模拟文本试跑规则（默认 dry-run）
+
 云盘与知识库只读清单（复用本机登录态，飞简未打开也可用，不读文档正文）：
   feijian docs list [--scope my_space|shared|star|recent] [--recursive] [--stats] [--limit N]
   feijian docs search [关键词] [--owner uid|姓名|me] [--type 类型] [--limit N] [--offset N] [--stats]
@@ -145,6 +154,12 @@ func run(args []string, out io.Writer) int {
 	switch args[0] {
 	case "docs", "wiki":
 		reply, code := runSpaceCommand(root, args)
+		if enc.Encode(reply) != nil {
+			return 1
+		}
+		return code
+	case "trigger":
+		reply, code := runTriggerCommand(root, args)
 		if enc.Encode(reply) != nil {
 			return 1
 		}

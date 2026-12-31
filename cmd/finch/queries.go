@@ -25,6 +25,23 @@ func (s *shell) startQueries() {
 		if q.Command == "react" {
 			return s.handleBotReact(ctx, q)
 		}
+		if q.Command == "trigger_reload" {
+			if s.triggers == nil {
+				return localapi.Fail("unsupported", "当前飞简实例未启用触发器")
+			}
+			if err := s.triggers.Reload(); err != nil {
+				return localapi.Fail("invalid_request", err.Error())
+			}
+			cfg := s.triggers.Config()
+			return localapi.Reply{
+				OK:    true,
+				Scope: "desktop",
+				Data: map[string]any{
+					"enabled": cfg.Enabled,
+					"rules":   len(cfg.Rules),
+				},
+			}
+		}
 		var snap query.Snapshot
 		// Merely reading state must not schedule a frame or wake a hidden window.
 		mygo.RunOnMain(func() {

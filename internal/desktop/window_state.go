@@ -70,6 +70,7 @@ type panelState struct {
 	confirmLogout                bool
 	groupEd                      groupEditorState
 	newGroup                     newGroupState
+	triggerEd                    triggerEditorState
 }
 
 type messageSelection struct {

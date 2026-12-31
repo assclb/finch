@@ -394,6 +394,7 @@ func (a *App) settings(c *ui.Context) {
 			usage()
 		}
 		a.autoReadWhitelistSettings(c)
+		a.triggerSettings(c)
 		a.cacheSettings(c)
 		a.diskCacheSettings(c)
 		a.animationSettings(c)

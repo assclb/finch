@@ -14,6 +14,7 @@ import (
 	"finch/internal/account"
 	"finch/internal/desktop"
 	"finch/internal/im/storage"
+	"finch/internal/trigger"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -35,6 +36,7 @@ type shell struct {
 	prefsLoaded       bool
 	themeOff          func()
 	events            *eventHub
+	triggers          *trigger.Runner
 
 	authMu       sync.Mutex
 	authGen      uint64
@@ -53,6 +55,11 @@ func main() {
 		log.Fatal(err)
 	}
 	app := &shell{region: account.Feishu, root: filepath.Join(config, "Finch"), events: newEventHub()}
+	app.triggers = trigger.NewRunner(app.root, func() {
+		if w := app.window; w != nil && !w.IsDestroyed() {
+			w.Invalidate()
+		}
+	})
 	loginOnStart := false
 	for _, arg := range os.Args[1:] {
 		if arg == "-login" || arg == "--login" {
@@ -85,7 +92,13 @@ func main() {
 		} else {
 			app.resume(saved)
 		}
-		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { app.quitting = true; app.save() })
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+			app.quitting = true
+			if app.triggers != nil {
+				app.triggers.Close()
+			}
+			app.save()
+		})
 		mygo.App.OnQuitCanceled(func() { app.quitting = false })
 		mygo.App.OnMemoryWarning(func() {
 			if app.app != nil {

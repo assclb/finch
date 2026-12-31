@@ -22,7 +22,8 @@ func TestModuleImports(t *testing.T) {
 		"finch/internal/space",
 	}
 	for dir, forbidden := range map[string][]string{
-		"localapi":    {ui, "finch/internal/im", "finch/internal/account", "finch/internal/desktop", "finch/internal/space", "database/sql"},
+		"localapi":    {ui, "finch/internal/im", "finch/internal/account", "finch/internal/desktop", "finch/internal/space", "finch/internal/trigger", "database/sql"},
+		"trigger":     {ui, "finch/internal/im", "finch/internal/account", "finch/internal/desktop", "finch/internal/space", "database/sql"},
 		"query":       {ui, "finch/internal/desktop", "finch/internal/account", "finch/internal/space", "finch/internal/im/protocol", "net"},
 		"account":     {ui, "finch/internal/desktop", "finch/internal/im/storage", "finch/internal/space"},
 		"space":       {ui, "finch/internal/desktop", "finch/internal/im", "finch/internal/localapi", "database/sql"},

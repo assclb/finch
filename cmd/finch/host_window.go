@@ -149,14 +149,23 @@ func (s *shell) wireFor(app *desktop.App, creds *account.Credentials, migratedLe
 	}
 	app.SetBadge = mygo.App.SetBadgeCount
 	app.OnIncomingMessage = func(ev desktop.IncomingEvent) {
+		localEv := incomingToLocalEvent(ev)
 		if s.events != nil {
-			s.events.Publish(incomingToLocalEvent(ev))
+			s.events.Publish(localEv)
+		}
+		if s.triggers != nil {
+			s.triggers.Dispatch(localEv, app.BotReplyGate())
 		}
 	}
 	app.OnBotGateChanged = func(open bool) {
 		if s.events != nil {
 			s.events.Publish(localapi.Event{Type: "gate", GateOpen: open})
 		}
+	}
+	if s.triggers != nil {
+		app.LoadTriggers = s.triggers.Config
+		app.SaveTriggers = s.triggers.SaveConfig
+		app.TriggerLogs = s.triggers.Logs
 	}
 	app.OpenLogin = s.showLogin
 	app.Logout = func() {

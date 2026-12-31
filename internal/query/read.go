@@ -258,6 +258,9 @@ func (s Snapshot) describe(m im.Message) map[string]any {
 	if links := ExtractDocLinks(m); len(links) > 0 {
 		row["doc_links"] = links
 	}
+	if links := im.ExtractLinks(m); len(links) > 0 {
+		row["links"] = links
+	}
 	return row
 }
 

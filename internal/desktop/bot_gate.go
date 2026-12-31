@@ -23,25 +23,28 @@ var (
 // IncomingEvent describes a newly received live inbound message emitted to
 // local IPC watchers. It carries only metadata and plain text content.
 type IncomingEvent struct {
-	Mode       string
-	ChatID     string
-	ChatName   string
-	ChatType   int
-	IsDirect   bool
-	IsSelfChat bool
-	MsgID      string
-	SenderID   string
-	SenderName string
-	Content    string
-	Created    int64
-	RootID     string
-	ParentID   string
-	ThreadID   string
-	ThreadOnly bool
-	AtMe       bool
-	AtAll      bool
-	FromSelf   bool
-	Muted      bool
+	Mode        string
+	ChatID      string
+	ChatName    string
+	ChatType    int
+	IsDirect    bool
+	IsSelfChat  bool
+	MsgID       string
+	MsgType     int
+	SenderID    string
+	SenderName  string
+	SenderIsBot bool
+	Content     string
+	Links       []string
+	Created     int64
+	RootID      string
+	ParentID    string
+	ThreadID    string
+	ThreadOnly  bool
+	AtMe        bool
+	AtAll       bool
+	FromSelf    bool
+	Muted       bool
 }
 
 func (a *App) BotReplyGate() bool {
@@ -176,26 +179,33 @@ func (a *App) emitIncoming(m im.Message, threadOnly bool) {
 	if m.Direction == "out" && selfName != "" {
 		senderName = selfName
 	}
+	senderIsBot := false
+	if m.From != "" {
+		senderIsBot = a.members.people[m.From].IsBot
+	}
 	a.OnIncomingMessage(IncomingEvent{
-		Mode:       mode,
-		ChatID:     m.ChatID,
-		ChatName:   chatName,
-		ChatType:   chatType,
-		IsDirect:   chatType == im.Direct,
-		IsSelfChat: isSelfChat,
-		MsgID:      m.ID,
-		SenderID:   m.From,
-		SenderName: senderName,
-		Content:    content,
-		Created:    m.Created,
-		RootID:     m.Root,
-		ParentID:   m.Parent,
-		ThreadID:   m.ThreadID,
-		ThreadOnly: threadOnly || isTopicOnlyMessage(m),
-		AtMe:       atMe,
-		AtAll:      atAll,
-		FromSelf:   m.Direction == "out",
-		Muted:      muted,
+		Mode:        mode,
+		ChatID:      m.ChatID,
+		ChatName:    chatName,
+		ChatType:    chatType,
+		IsDirect:    chatType == im.Direct,
+		IsSelfChat:  isSelfChat,
+		MsgID:       m.ID,
+		MsgType:     m.Type,
+		SenderID:    m.From,
+		SenderName:  senderName,
+		SenderIsBot: senderIsBot,
+		Content:     content,
+		Links:       im.ExtractLinks(m),
+		Created:     m.Created,
+		RootID:      m.Root,
+		ParentID:    m.Parent,
+		ThreadID:    m.ThreadID,
+		ThreadOnly:  threadOnly || isTopicOnlyMessage(m),
+		AtMe:        atMe,
+		AtAll:       atAll,
+		FromSelf:    m.Direction == "out",
+		Muted:       muted,
 	})
 }
 

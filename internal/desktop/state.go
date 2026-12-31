@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"finch/internal/im/storage"
+	"finch/internal/trigger"
 )
 
 // HostHooks defines native macOS platform callbacks injected by cmd/finch.
@@ -32,6 +33,9 @@ type HostHooks struct {
 	ReportInbox       func(InboxReport) error
 	OnIncomingMessage func(IncomingEvent)
 	OnBotGateChanged  func(bool)
+	LoadTriggers      func() trigger.Config
+	SaveTriggers      func(trigger.Config) error
+	TriggerLogs       func(limit int) []trigger.LogEntry
 }
 
 type App struct {
