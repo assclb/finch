@@ -435,6 +435,27 @@ func (a *App) preferenceRows(c *ui.Context) {
 			}
 		})
 	}
+	botGateRow := ui.Row(c).AlignItems(ui.Center)
+	if dark {
+		botGateRow.Height(45).BorderWidth(0, 0, 1, 0).BorderColor(pal.rule)
+	}
+	botGateRow.Children(func() {
+		ui.Text(c, "允许本机 AI 值守回复").TextColor(pal.ink).FontSize(14).Tooltip("开启后允许本机 feijian-bot 自动引用回复，重启飞简自动关闭")
+		ui.Spacer(c)
+		on := a.botReplyGate
+		label := "开启"
+		if on {
+			label = "关闭"
+		}
+		if dark {
+			ui.Switch(c.Key("bot-reply-gate"), &on).Label(label + "允许本机 AI 值守回复")
+		} else if action(c, label+"允许本机 AI 值守回复") {
+			on = !on
+		}
+		if on != a.botReplyGate {
+			a.SetBotReplyGate(on)
+		}
+	})
 	a.windowShortcutRow(c)
 	fontRow := ui.Row(c).AlignItems(ui.Center).Gap(12)
 	if dark {

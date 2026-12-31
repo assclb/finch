@@ -400,7 +400,11 @@ func (a *App) handleThreadPush(m im.Message, removed map[messageRef]bool) {
 		a.pane.topic.feed.ScrollToEnd()
 		return
 	}
+	if isNew && m.Direction == "out" {
+		a.emitIncoming(m, true)
+	}
 	if isNew && m.Direction == "in" {
+		a.emitIncoming(m, true)
 		p := a.people[feedID]
 		if p != nil && !slices.ContainsFunc(p.notices, func(n notice) bool { return n.ID == m.ID }) {
 			p.unread++

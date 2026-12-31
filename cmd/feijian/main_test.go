@@ -52,6 +52,8 @@ func TestCLI(t *testing.T) {
 		{[]string{"thread", "reply", "--chat", "conversation"}, "reply"},
 		{[]string{"inspect", "--chat", "chat", "m1"}, "m1"},
 		{[]string{"chats", "--unread"}, `"unread":true`},
+		{[]string{"reply", "--chat", "chat-1", "--reply", "m1", "--text", "收到"}, `"command":"reply"`},
+		{[]string{"react", "--chat", "chat-1", "--id", "m1", "--emoji", "OnIt"}, `"command":"react"`},
 	} {
 		out.Reset()
 		if code := run(tc.args, &out); code != 0 || !json.Valid(out.Bytes()) || !bytes.Contains(out.Bytes(), []byte(tc.want)) {
@@ -60,6 +62,10 @@ func TestCLI(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"send", "hello"},
+		{"reply", "--text", "缺少群ID"},
+		{"reply", "--chat", "c1"},
+		{"react", "--chat", "c1", "--id", "m1"},
+		{"watch", "--limit", "10"},
 		{"search"},
 		{"messages", "--limit", "101"},
 		{"chats", "--limit", "0"},

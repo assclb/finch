@@ -28,8 +28,10 @@ type HostHooks struct {
 	PinImage                                  func([]byte)
 	// AuthExpired is called once when the server rejects the account. The host
 	// can show a notification and open the login window.
-	AuthExpired func()
-	ReportInbox func(InboxReport) error
+	AuthExpired       func()
+	ReportInbox       func(InboxReport) error
+	OnIncomingMessage func(IncomingEvent)
+	OnBotGateChanged  func(bool)
 }
 
 type App struct {
@@ -57,6 +59,8 @@ type App struct {
 	hidden          bool
 	lastBadge       int
 	deferred        []func()
+	botReplyGate    bool
+	emittedMsgs     []string
 
 	// Window panes, views, and bounded in-memory caches.
 	chat        chatWindow

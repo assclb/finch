@@ -39,7 +39,7 @@ func (a *App) QuerySnapshot(command string) query.Snapshot {
 		s.Mode = "live"
 	}
 	if command == "status" {
-		stats := map[string]any{"loaded_chats": len(a.chats), "cache_revision": a.db.Revision(), "attachment_bytes": a.media.used}
+		stats := map[string]any{"loaded_chats": len(a.chats), "cache_revision": a.db.Revision(), "attachment_bytes": a.media.used, "bot_reply_gate": a.botReplyGate}
 		if l != nil {
 			counts := map[string]int{}
 			for _, t := range l.inbox {

@@ -118,6 +118,23 @@ func (a *App) side(c *ui.Context, width float32) {
 			a.sidebar.lookup = globalSearch{remote: remoteSearchState{gen: gen}}
 			a.conversations(c, width)
 		}
+		if a.botReplyGate {
+			ui.Row(c).Height(32).Shrink(0).PaddingX(16).Gap(7).AlignItems(ui.Center).Background(pal.selected).BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
+				ui.Box(c).Size(7, 7).Radius(4).Shrink(0).Background(ui.Hex("#2fa866"))
+				ui.Text(c, "AI 值守已开启").FontSize(12).FontWeight(600).TextColor(pal.ink).MinWidth(0).MaxLines(1)
+				ui.Spacer(c)
+				closeBtn := ui.ButtonBase(c.Key("bot-gate-off")).Label("关闭 AI 值守").Height(22).PaddingX(8).Radius(5).Shrink(0)
+				if closeBtn.Hovered() {
+					closeBtn.Background(pal.hover)
+				}
+				closeBtn.Children(func() {
+					ui.Text(c, "关闭").FontSize(11.5).FontWeight(550).TextColor(pal.blue)
+				})
+				if closeBtn.Clicked() {
+					a.SetBotReplyGate(false)
+				}
+			})
+		}
 		ui.Row(c).Height(52).Shrink(0).PaddingX(18).Gap(10).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(pal.rule).Children(func() {
 			if l := a.live; l != nil {
 				name := l.account.Name

@@ -131,8 +131,11 @@ func (a *App) publishPush(rows []im.Message, removed map[messageRef]bool) {
 		if !advancesPreview(t.last, m) {
 			continue
 		}
-		if m.ID != t.last.ID && m.Direction == "in" && !removed[ref(m)] {
-			a.incoming(m)
+		if m.ID != t.last.ID && !removed[ref(m)] {
+			if m.Direction == "in" {
+				a.incoming(m)
+			}
+			a.emitIncoming(m, false)
 		}
 		if prior, ok := latest[t]; !ok || advancesPreview(rows[prior], m) {
 			latest[t] = i

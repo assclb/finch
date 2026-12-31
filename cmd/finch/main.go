@@ -34,6 +34,7 @@ type shell struct {
 	prefs             desktop.Preferences
 	prefsLoaded       bool
 	themeOff          func()
+	events            *eventHub
 
 	authMu       sync.Mutex
 	authGen      uint64
@@ -51,7 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := &shell{region: account.Feishu, root: filepath.Join(config, "Finch")}
+	app := &shell{region: account.Feishu, root: filepath.Join(config, "Finch"), events: newEventHub()}
 	loginOnStart := false
 	for _, arg := range os.Args[1:] {
 		if arg == "-login" || arg == "--login" {

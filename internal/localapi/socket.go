@@ -1,6 +1,7 @@
 package localapi
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,9 +36,68 @@ func Call(root string, q Request) Reply {
 	return r
 }
 
+// Watch subscribes to the local desktop event stream until ctx is canceled or
+// the connection closes.
+func Watch(ctx context.Context, root string, q Request, onEvent func(Event) error) error {
+	q.Command = "watch"
+	if err := q.Validate(); err != nil {
+		return err
+	}
+	d := net.Dialer{Timeout: time.Second}
+	conn, err := d.DialContext(ctx, "unix", socketPath(root))
+	if err != nil {
+		return errors.New("unavailable: 请先打开支持 CLI 的飞简客户端")
+	}
+	defer conn.Close()
+	go func() {
+		<-ctx.Done()
+		conn.Close()
+	}()
+	conn.SetWriteDeadline(time.Now().Add(timeout))
+	if err := json.NewEncoder(conn).Encode(q); err != nil {
+		return err
+	}
+	conn.SetDeadline(time.Time{})
+	scanner := bufio.NewScanner(conn)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var ev Event
+		if err := json.Unmarshal(line, &ev); err != nil {
+			continue
+		}
+		if ev.Type == "" {
+			var rep Reply
+			if json.Unmarshal(line, &rep) == nil && rep.Code != "" {
+				return errors.New(rep.Code + ": " + rep.Error)
+			}
+			continue
+		}
+		if err := onEvent(ev); err != nil {
+			return err
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	return io.EOF
+}
+
 type Handler func(context.Context, Request) Reply
 
+type StreamHandler func(context.Context, Request, func(Event) error)
+
 func Listen(root string, handler Handler) (net.Listener, error) {
+	return ListenWithStream(root, handler, nil)
+}
+
+func ListenWithStream(root string, handler Handler, stream StreamHandler) (net.Listener, error) {
 	path := socketPath(root)
 	l, err := net.Listen("unix", path)
 	// Only replace a stale socket. Never unlink another running app's listener.
@@ -60,39 +120,28 @@ func Listen(root string, handler Handler) (net.Listener, error) {
 		return nil, err
 	}
 	go func() {
-		// Bound outstanding work independently of the number of CLI invocations.
+		// Bound short RPC work and long-lived watch streams independently.
 		slots := make(chan struct{}, 4)
+		watchSlots := make(chan struct{}, 8)
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
-			select {
-			case slots <- struct{}{}:
-				go func() {
-					defer func() { <-slots }()
-					serve(conn, handler)
-				}()
-			default:
-				conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-				json.NewEncoder(conn).Encode(Fail("busy", "查询繁忙，请稍后重试"))
-				conn.Close()
-			}
+			go dispatchConn(conn, slots, watchSlots, handler, stream)
 		}
 	}()
 	return l, nil
 }
 
-func serve(conn net.Conn, handler Handler) {
+func dispatchConn(conn net.Conn, slots, watchSlots chan struct{}, handler Handler, stream StreamHandler) {
 	defer conn.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	deadline, _ := ctx.Deadline()
-	conn.SetDeadline(deadline.Add(200 * time.Millisecond))
+	conn.SetDeadline(time.Now().Add(timeout + 200*time.Millisecond))
 	var q Request
-	dec := json.NewDecoder(io.LimitReader(conn, 8192))
+	dec := json.NewDecoder(io.LimitReader(conn, 16384))
 	dec.DisallowUnknownFields()
 	enc := json.NewEncoder(conn)
+	enc.SetEscapeHTML(false)
 	if dec.Decode(&q) != nil {
 		enc.Encode(Fail("invalid_request", "请求格式无效"))
 		return
@@ -101,6 +150,44 @@ func serve(conn net.Conn, handler Handler) {
 		enc.Encode(Fail("invalid_request", err.Error()))
 		return
 	}
+	if q.Command == "watch" {
+		if stream == nil {
+			enc.Encode(Fail("unsupported", "当前飞简实例不支持事件订阅"))
+			return
+		}
+		select {
+		case watchSlots <- struct{}{}:
+			defer func() { <-watchSlots }()
+		default:
+			conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+			enc.Encode(Fail("busy", "事件订阅连接数已达上限"))
+			return
+		}
+		conn.SetDeadline(time.Time{})
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		// Detect peer disconnect promptly without blocking writes.
+		go func() {
+			var b [1]byte
+			_, _ = conn.Read(b[:])
+			cancel()
+		}()
+		stream(ctx, q, func(ev Event) error {
+			conn.SetWriteDeadline(time.Now().Add(timeout))
+			return enc.Encode(ev)
+		})
+		return
+	}
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	default:
+		conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+		enc.Encode(Fail("busy", "查询繁忙，请稍后重试"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	if q.Limit == 0 {
 		q.Limit = 20
 	}

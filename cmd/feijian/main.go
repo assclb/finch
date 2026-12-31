@@ -3,13 +3,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"finch/internal/localapi"
 )
@@ -26,6 +29,12 @@ const usage = `飞简 · 只读查询 CLI，结果统一为 JSON
   feijian thread [根消息ID] [--chat ID]  话题原文及缓存回复（附带 doc_links），默认打开的话题
   feijian search "关键词"                搜索本机已缓存的消息
   feijian inspect 消息ID [--chat ID]     查看单条消息、附件摘要及 doc_links
+  feijian watch [--at-me] [--ignore-muted] [--chat ID]
+                                         实时订阅入站消息事件流（NDJSON，严格只读）
+  feijian reply --chat ID [--reply 消息ID] [--root 话题根ID] [--in-thread] --text 内容
+                                         发送受门控的引用回复（需先在飞简偏好设置中开启 AI 值守门控）
+  feijian react --chat ID --id 消息ID --emoji KEY [--remove]
+                                         发送受门控的表情回应（需先在飞简偏好设置中开启 AI 值守门控）
 
 云盘与知识库只读清单（复用本机登录态，飞简未打开也可用，不读文档正文）：
   feijian docs list [--scope my_space|shared|star|recent] [--recursive] [--stats] [--limit N]
@@ -73,6 +82,25 @@ func parseLocal(args []string) (localapi.Request, error) {
 		boolFlags["unread"] = true
 	case "messages", "thread", "inspect":
 		fs.StringVar(&q.Chat, "chat", "", "")
+	case "watch":
+		fs.StringVar(&q.Chat, "chat", "", "")
+		fs.BoolVar(&q.AtMeOnly, "at-me", false, "")
+		fs.BoolVar(&q.IgnoreMuted, "ignore-muted", false, "")
+		boolFlags["at-me"] = true
+		boolFlags["ignore-muted"] = true
+	case "reply":
+		fs.StringVar(&q.Chat, "chat", "", "")
+		fs.StringVar(&q.ReplyTo, "reply", "", "")
+		fs.StringVar(&q.Root, "root", "", "")
+		fs.BoolVar(&q.InThread, "in-thread", false, "")
+		fs.StringVar(&q.Text, "text", "", "")
+		boolFlags["in-thread"] = true
+	case "react":
+		fs.StringVar(&q.Chat, "chat", "", "")
+		fs.StringVar(&q.ID, "id", "", "")
+		fs.StringVar(&q.Emoji, "emoji", "", "")
+		fs.BoolVar(&q.Remove, "remove", false, "")
+		boolFlags["remove"] = true
 	}
 	page := q.Command == "chats" || q.Command == "messages" || q.Command == "thread" || q.Command == "search" || q.Command == "people"
 	if page {
@@ -126,6 +154,29 @@ func run(args []string, out io.Writer) int {
 	if err != nil {
 		enc.Encode(localapi.Fail("invalid_request", err.Error()))
 		return 2
+	}
+	if q.Command == "reply" && q.Text == "-" {
+		raw, readErr := io.ReadAll(io.LimitReader(os.Stdin, 16384))
+		if readErr != nil {
+			enc.Encode(localapi.Fail("invalid_request", "读取标准输入失败"))
+			return 2
+		}
+		q.Text = string(raw)
+		if err := q.Validate(); err != nil {
+			enc.Encode(localapi.Fail("invalid_request", err.Error()))
+			return 2
+		}
+	}
+	if q.Command == "watch" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := localapi.Watch(ctx, root, q, func(ev localapi.Event) error {
+			return enc.Encode(ev)
+		}); err != nil && ctx.Err() == nil {
+			enc.Encode(localapi.Fail("disconnected", err.Error()))
+			return 1
+		}
+		return 0
 	}
 	r := localapi.Call(root, q)
 	if enc.Encode(r) != nil || !r.OK {

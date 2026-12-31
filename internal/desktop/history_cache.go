@@ -116,6 +116,9 @@ func (a *App) acceptReceipt(t *thread, m im.Message, asset *localAsset) error {
 	if asset != nil {
 		a.bindAsset(m, asset)
 	}
+	if m.Direction == "out" && !m.Removed && m.ID != "" {
+		a.emitIncoming(m, m.ThreadOnly)
+	}
 	if n > 0 && advancesPreview(t.last, m) {
 		a.previewLast(t, m)
 	}

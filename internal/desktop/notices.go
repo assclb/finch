@@ -89,6 +89,7 @@ func (a *App) deliverNotice(p *contact, m im.Message) {
 }
 
 func (a *App) deliverNewChatNotice(t *thread, p *contact, m im.Message) {
+	a.emitIncoming(m, false)
 	if p == nil || !a.prefs.Alerts || p.muted || a.Notify == nil || (a.prefs.GroupMentionsOnly && p.members > 1 && !m.Mentioned) {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 
 	"finch/internal/account"
 	"finch/internal/desktop"
+	"finch/internal/localapi"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -147,6 +148,16 @@ func (s *shell) wireFor(app *desktop.App, creds *account.Credentials, migratedLe
 		return mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: s.window, Title: "另存为", DefaultPath: name, ButtonLabel: "保存", CreateDirectories: true})
 	}
 	app.SetBadge = mygo.App.SetBadgeCount
+	app.OnIncomingMessage = func(ev desktop.IncomingEvent) {
+		if s.events != nil {
+			s.events.Publish(incomingToLocalEvent(ev))
+		}
+	}
+	app.OnBotGateChanged = func(open bool) {
+		if s.events != nil {
+			s.events.Publish(localapi.Event{Type: "gate", GateOpen: open})
+		}
+	}
 	app.OpenLogin = s.showLogin
 	app.Logout = func() {
 		if w := s.window; w != nil && !w.IsDestroyed() {
